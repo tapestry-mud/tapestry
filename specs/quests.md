@@ -101,9 +101,12 @@ character save layout (see persistence.md).
 
 - The banner is a fixed-width 46-character panel rendered by `PanelRenderer`.
   It shows the quest name, type, current stage description, per-objective
-  progress counters, and tracking footer.
-  (QuestService.cs:363;
-  QuestServiceTests.cs:AcceptQuest_BannerText_UsesPanelRenderer_WhenNotSecret)
+  progress counters, and tracking footer. A type of 42 characters or more is
+  displayed on its own row, truncated only if it exceeds that row. The quest
+  definition retains the full type.
+  (QuestService.cs:BuildBanner;
+  QuestServiceTests.cs:AcceptQuest_BannerText_UsesPanelRenderer_WhenNotSecret,
+  AcceptQuest_BannerText_FitsLongQuestType)
 
 ### Objective Advancement
 

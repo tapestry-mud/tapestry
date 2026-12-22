@@ -366,6 +366,22 @@ public class QuestService
     private string BuildBanner(QuestDefinition quest, ActiveQuest active)
     {
         const int width = 46;
+        const int titleInnerWidth = width - 4; // Two borders and two spaces in a title row.
+        var typeNeedsOwnRow = quest.Type is { Length: >= titleInnerWidth };
+        var headerRows = new List<Row>
+        {
+            new TitleRow
+            {
+                Left = $"New Quest: {quest.Name}",
+                // Keep the renderer's title truncation when the type moves out of the header.
+                Right = typeNeedsOwnRow ? string.Empty : quest.Type,
+            },
+        };
+        if (typeNeedsOwnRow)
+        {
+            headerRows.Add(new TextRow { Content = $" {quest.Type}" });
+        }
+
         var stage = quest.Stages.ElementAtOrDefault(active.StageIndex);
         var bodyRows = new List<Row>();
 
@@ -413,14 +429,7 @@ public class QuestService
                 new Section
                 {
                     SeparatorAbove = RuleStyle.None,
-                    Rows =
-                    [
-                        new TitleRow
-                        {
-                            Left = $"New Quest: {quest.Name}",
-                            Right = quest.Type,
-                        },
-                    ],
+                    Rows = headerRows,
                 },
                 new Section
                 {
