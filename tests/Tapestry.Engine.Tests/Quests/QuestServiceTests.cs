@@ -1,4 +1,5 @@
 using Tapestry.Engine;
+using Tapestry.Engine.Ui;
 using Tapestry.Engine.Progression;
 using Tapestry.Engine.Quests;
 using Tapestry.Shared;
@@ -263,6 +264,43 @@ public class QuestServiceTests
         banner.Should().Contain("<frame>|");
         banner.Should().Contain("<title>");
         banner.Should().NotContain("\r\n+");
+    }
+
+    [Theory]
+    [InlineData(41)]
+    [InlineData(42)]
+    [InlineData(43)]
+    [InlineData(80)]
+    public void AcceptQuest_BannerText_FitsLongQuestType(int typeLength)
+    {
+        var quest = MakeKillQuest();
+        var originalType = new string('a', typeLength);
+        quest.Type = originalType;
+        var (service, repo, bus, player, _, _, persistence) = SetupFull(quest);
+        var startedEvents = new List<GameEvent>();
+        bus.Subscribe("quest.started", evt => { startedEvents.Add(evt); });
+
+        service.AcceptQuest(player, quest.Id).Should().Be(AcceptQuestResult.Accepted);
+
+        quest.Type.Should().Be(originalType);
+        repo.GetOrCreate(player.Id).Active.Should().ContainSingle(q => q.QuestId == quest.Id);
+        persistence.SaveCallCount.Should().Be(1);
+        var started = startedEvents.Should().ContainSingle().Which;
+        started.Data["questId"].Should().Be(quest.Id);
+        var banner = started.Data["bannerText"].Should().BeOfType<string>().Which;
+        var lines = banner.Split("\r\n", StringSplitOptions.RemoveEmptyEntries);
+        lines.Should().OnlyContain(line => TagStripper.VisibleLength(line) == 46);
+
+        if (typeLength == 41)
+        {
+            lines[1].Should().Contain($"<title>N</title><subtle>{originalType}</subtle>");
+        }
+        else
+        {
+            lines[1].Should().Contain($"<title>New Quest: {quest.Name}</title>");
+            var displayedType = typeLength <= 43 ? originalType : originalType[..40] + "...";
+            TagStripper.StripTags(lines[2]).Should().Be("| " + displayedType.PadRight(43) + "|");
+        }
     }
 
     [Fact]
