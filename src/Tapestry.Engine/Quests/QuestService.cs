@@ -413,6 +413,53 @@ public class QuestService
         }
     }
 
+    // Kills a pack has already credited, until the engine's own announcement of that kill arrives.
+    private readonly HashSet<Guid> _creditedKills = new();
+
+    /// <summary>
+    /// Counts one kill toward kill objectives. A shared objective counts for everyone who took
+    /// part, a personal one for the killer alone. The pack that owns combat decides who took
+    /// part and calls this before it pays experience, so a quest that the experience opens
+    /// cannot claim the kill that opened it. A second call for the same victim does nothing.
+    /// </summary>
+    /// <returns>False when this victim was already credited.</returns>
+    public bool CreditKill(Guid victimId, string mobTemplateId, Guid? killerId, IEnumerable<Guid> participants)
+    {
+        if (!_creditedKills.Add(victimId))
+        {
+            return false;
+        }
+
+        var everyone = participants.ToList();
+        if (killerId.HasValue)
+        {
+            everyone.Add(killerId.Value);
+        }
+
+        foreach (var playerId in everyone.Distinct().ToList())
+        {
+            if (_world?.GetEntity(playerId) is { } entity && entity.Type != EntityTypes.Player)
+            {
+                continue;
+            }
+            AdvanceMatchingObjectives(
+                playerId,
+                "kill",
+                objective => objective.Target == mobTemplateId && (!objective.IsPersonal || playerId == killerId));
+        }
+        return true;
+    }
+
+    /// <summary>
+    /// The engine has announced this kill, so nothing more will be credited for it.
+    /// Credits the killer alone if no pack spoke first.
+    /// </summary>
+    public void CloseKill(Guid victimId, string mobTemplateId, Guid? killerId)
+    {
+        CreditKill(victimId, mobTemplateId, killerId, []);
+        _creditedKills.Remove(victimId);
+    }
+
     /// <summary>
     /// Completes every check objective whose block now passes. Called after anything that
     /// changes what a check can read. Never polled.

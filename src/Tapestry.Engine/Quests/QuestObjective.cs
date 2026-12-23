@@ -11,6 +11,18 @@ public class QuestObjective
     public int Count { get; set; } = 1;
     public string Description { get; set; } = "";
 
+    public const string CreditShared = "shared";
+    public const string CreditPersonal = "personal";
+
+    /// <summary>
+    /// kill: who the kill counts for. "shared" (the default) counts for everyone who took part.
+    /// "personal" counts only for the one who struck the killing blow.
+    /// </summary>
+    public string? Credit { get; set; }
+
+    [YamlIgnore]
+    public bool IsPersonal => string.Equals(Credit, CreditPersonal, StringComparison.Ordinal);
+
     /// <summary>respond: the word the player says to <see cref="Npc"/>.</summary>
     public string? Say { get; set; }
 

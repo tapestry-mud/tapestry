@@ -219,4 +219,22 @@ public class QuestFileLoaderTests
         quest.Rewards.ToEffects().Should().BeEmpty();
         quest.Stages[0].Objectives[0].Do.Should().BeEmpty();
     }
+
+    [Fact]
+    public void AKillObjective_CanAskForPersonalCredit()
+    {
+        Load("""
+            id: duel
+            name: Duel
+            stages:
+              - id: only
+                objectives:
+                  - id: wolf
+                    type: kill
+                    target: wolf
+                    credit: personal
+            """);
+
+        _quests.Get("village:duel")!.Stages[0].Objectives[0].IsPersonal.Should().BeTrue();
+    }
 }

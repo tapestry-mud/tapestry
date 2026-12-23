@@ -341,6 +341,18 @@ public sealed class QuestValidator
                         break;
                 }
 
+                if (objective.Credit != null)
+                {
+                    if (objective.Type != "kill")
+                    {
+                        Problem($"{where} sets credit, which only a kill objective has");
+                    }
+                    else if (objective.Credit is not (QuestObjective.CreditShared or QuestObjective.CreditPersonal))
+                    {
+                        Problem($"{where} has credit '{objective.Credit}'. Use '{QuestObjective.CreditShared}' or '{QuestObjective.CreditPersonal}'.");
+                    }
+                }
+
                 if (objective.Type is "respond" or "act" && (objective.If == null || objective.If.Count == 0)
                     && objective.Do.SelectMany(step => step.Keys).Any(name => name != "tell"))
                 {

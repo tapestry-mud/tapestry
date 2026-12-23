@@ -300,4 +300,41 @@ public class QuestModuleTests
 
         chapters.Should().Be("test-chapter");
     }
+
+    [Fact]
+    public void CreditKill_CountsTheKillForEveryoneThePackNames()
+    {
+        // MakeQuest is "kill a goblin", one needed.
+        var (rt, world, registry) = BuildRuntime();
+        registry.RegisterForTest(MakeQuest("test-hunt"));
+        var killer = new Entity("player", "Killer");
+        var friend = new Entity("player", "Friend");
+        var goblin = new Entity("npc", "a goblin");
+        goblin.SetProperty(CommonProperties.TemplateId, "goblin");
+        world.TrackEntity(killer);
+        world.TrackEntity(friend);
+        world.TrackEntity(goblin);
+        EsmTest.Eval(rt, $"tapestry.quests.offer('{killer.Id}', 'test-hunt')");
+        EsmTest.Eval(rt, $"tapestry.quests.offer('{friend.Id}', 'test-hunt')");
+
+        var counted = EsmTest.Eval(rt, $"tapestry.quests.creditKill('{goblin.Id}', '{killer.Id}', ['{killer.Id}', '{friend.Id}'])");
+
+        counted.Should().Be(true);
+        EsmTest.Eval(rt, $"tapestry.quests.getStatus('{killer.Id}', 'test-hunt')").Should().Be("done");
+        EsmTest.Eval(rt, $"tapestry.quests.getStatus('{friend.Id}', 'test-hunt')").Should().Be("done");
+        EsmTest.Eval(rt, $"tapestry.quests.creditKill('{goblin.Id}', '{killer.Id}', ['{killer.Id}'])").Should().Be(false, "one kill is credited once");
+    }
+
+    [Fact]
+    public void CreditKill_OnSomethingThatIsNotAMob_DoesNothing()
+    {
+        var (rt, world, _) = BuildRuntime();
+        var killer = new Entity("player", "Killer");
+        var victim = new Entity("player", "Victim");
+        world.TrackEntity(killer);
+        world.TrackEntity(victim);
+
+        EsmTest.Eval(rt, $"tapestry.quests.creditKill('{victim.Id}', '{killer.Id}', ['{killer.Id}'])").Should().Be(false);
+        EsmTest.Eval(rt, $"tapestry.quests.creditKill('not-an-id', '{killer.Id}', [])").Should().Be(false);
+    }
 }

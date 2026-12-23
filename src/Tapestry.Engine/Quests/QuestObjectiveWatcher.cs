@@ -111,7 +111,9 @@ public class QuestObjectiveWatcher
     {
         if (evt.SourceEntityId == null) { return; }
         if (!evt.Data.TryGetValue("templateId", out var templateId) || templateId is not string mobTemplate) { return; }
-        AdvanceMatchingObjectives(evt.SourceEntityId.Value, "kill", obj => obj.Target == mobTemplate);
+        // A pack that owns combat may already have credited everyone who took part.
+        // An announcement that names no victim cannot have been.
+        _questService.CloseKill(evt.TargetEntityId ?? Guid.NewGuid(), mobTemplate, evt.SourceEntityId);
     }
 
     private void OnItemPickedUp(GameEvent evt)

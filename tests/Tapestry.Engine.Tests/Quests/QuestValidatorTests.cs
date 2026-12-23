@@ -354,4 +354,20 @@ public class QuestValidatorTests
 
         Everything().Warnings.Should().BeEmpty();
     }
+
+    [Fact]
+    public void Credit_IsSharedOrPersonal_AndOnlyAKillHasIt()
+    {
+        Quest("wheel",
+            new QuestObjective { Id = "mine", Type = "kill", Target = "village:garrick", Credit = "personal" },
+            new QuestObjective { Id = "ours", Type = "kill", Target = "village:garrick", Credit = "shared" },
+            new QuestObjective { Id = "typo", Type = "kill", Target = "village:garrick", Credit = "solo" },
+            new QuestObjective { Id = "walk", Type = "visit", Target = "village:mill", Credit = "personal" });
+
+        var problems = Problems().ToList();
+
+        problems.Should().HaveCount(2);
+        problems.Should().Contain(p => p.Contains("'typo'") && p.Contains("solo") && p.Contains("shared") && p.Contains("personal"));
+        problems.Should().Contain(p => p.Contains("'walk'") && p.Contains("credit"));
+    }
 }

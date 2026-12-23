@@ -205,6 +205,33 @@ public class QuestModule : IJintApiModule
                 return _questMarkerService.HasQuestMarker(id, templateId);
             }),
 
+            // The pack that owns combat says who took part in a kill. Call it before paying
+            // experience. Shared kill objectives count for everyone named, personal ones for
+            // the killer alone. False when the victim is not a mob or was already credited.
+            creditKill = new Func<JsValue, JsValue, JsValue, bool>((victimArg, killerArg, participantsArg) =>
+            {
+                var victim = Guid.TryParse(victimArg.ToString(), out var victimId) ? _world.GetEntity(victimId) : null;
+                var template = victim?.GetProperty<string>(CommonProperties.TemplateId);
+                if (victim == null || victim.Type != EntityTypes.Npc || string.IsNullOrEmpty(template))
+                {
+                    return false;
+                }
+
+                var participants = new List<Guid>();
+                if (participantsArg is JsArray named)
+                {
+                    foreach (var entry in named)
+                    {
+                        if (Guid.TryParse(entry.ToString(), out var participantId))
+                        {
+                            participants.Add(participantId);
+                        }
+                    }
+                }
+                Guid? killerId = Guid.TryParse(killerArg.ToString(), out var parsedKiller) ? parsedKiller : null;
+                return _questService.CreditKill(victimId, template, killerId, participants);
+            }),
+
             // "unknown", "locked", "open", "active", "done", or "closed".
             getStatus = new Func<string, string, string>((entityIdStr, questId) =>
             {
