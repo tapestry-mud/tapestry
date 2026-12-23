@@ -1,4 +1,5 @@
 using Tapestry.Engine.Combat;
+using Tapestry.Engine.Interactions;
 using Tapestry.Shared;
 
 namespace Tapestry.Engine;
@@ -15,10 +16,13 @@ public class CommandRouter
     private readonly World _world;
     private readonly BadInputTracker? _badInputTracker;
     private readonly SwellClockManager? _swellClock;
+    private readonly InteractionService? _interactions;
 
     public CommandRouter(CommandRegistry registry, SessionManager sessions, World world,
-        BadInputTracker? badInputTracker = null, SwellClockManager? swellClock = null)
+        BadInputTracker? badInputTracker = null, SwellClockManager? swellClock = null,
+        InteractionService? interactions = null)
     {
+        _interactions = interactions;
         _registry = registry;
         _sessions = sessions;
         _world = world;
@@ -34,8 +38,32 @@ public class CommandRouter
         }
 
         var registration = _registry.Resolve(ctx.Command, "player");
+
+        // Interactions come first, but only ones attached to something in reach whose words
+        // fit. With none, attempt is null and everything below runs exactly as it always has.
+        // Order: an interaction typed with its verb in full, then a command typed as its own
+        // word or alias, then an abbreviated interaction, then a command matched by prefix.
+        var attempt = _interactions?.Begin(ctx.PlayerEntityId, ctx.Command, ctx.Args);
+        if (attempt != null)
+        {
+            if (_interactions!.TryRun(attempt, exactVerb: true))
+            {
+                return;
+            }
+            var typedInFull = registration != null && IsTypedInFull(registration, ctx.Command)
+                && MayUse(registration, ctx.PlayerEntityId);
+            if (!typedInFull && _interactions.TryRun(attempt, exactVerb: false))
+            {
+                return;
+            }
+        }
+
         if (registration == null)
         {
+            if (_interactions != null && _interactions.TellFallback(ctx.PlayerEntityId, attempt, ctx.Command))
+            {
+                return;
+            }
             if (_badInputTracker != null)
             {
                 var entity = _world.GetEntity(ctx.PlayerEntityId);
@@ -58,6 +86,11 @@ public class CommandRouter
             var hasAny = entity != null && guardedRoles.Any(role => entity.HasRole(role));
             if (!hasAny)
             {
+                // To this player the command does not exist, so an interaction may still answer.
+                if (_interactions != null && _interactions.TellFallback(ctx.PlayerEntityId, attempt, ctx.Command))
+                {
+                    return;
+                }
                 _sessions.SendToPlayer(ctx.PlayerEntityId, "Huh?\r\n");
                 return;
             }
@@ -177,6 +210,23 @@ public class CommandRouter
             });
         }
         return contexts;
+    }
+
+    private static bool IsTypedInFull(CommandRegistration registration, string typed)
+    {
+        return registration.Keyword.Equals(typed, StringComparison.OrdinalIgnoreCase)
+            || registration.Aliases.Contains(typed, StringComparer.OrdinalIgnoreCase);
+    }
+
+    private bool MayUse(CommandRegistration registration, Guid entityId)
+    {
+        var guarded = registration.Roles.Where(r => !ActorTypeRoles.Contains(r)).ToArray();
+        if (guarded.Length == 0)
+        {
+            return true;
+        }
+        var entity = _world.GetEntity(entityId);
+        return entity != null && guarded.Any(role => entity.HasRole(role));
     }
 
     private ActorContext BuildPlayerActorContext(CommandContext ctx)

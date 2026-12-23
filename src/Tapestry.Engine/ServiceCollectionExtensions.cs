@@ -60,7 +60,25 @@ public static class ServiceCollectionExtensions
             sp.GetRequiredService<SessionManager>(),
             sp.GetRequiredService<World>(),
             sp.GetRequiredService<BadInputTracker>(),
-            sp.GetRequiredService<SwellClockManager>()));
+            sp.GetRequiredService<SwellClockManager>(),
+            sp.GetRequiredService<Interactions.InteractionService>()));
+        // Interactions: things a player can do in one place. Not commands, and never in the
+        // command registry. The router asks this layer first.
+        services.AddSingleton<Interactions.InteractionRegistry>(sp => new Interactions.InteractionRegistry(
+            sp.GetService<Tapestry.Engine.Registration.RegistrationGate>()));
+        services.AddSingleton<Interactions.InteractionService>(sp =>
+        {
+            var swell = sp.GetRequiredService<SwellClockManager>();
+            var combat = sp.GetRequiredService<CombatManager>();
+            return new Interactions.InteractionService(
+                sp.GetRequiredService<Interactions.InteractionRegistry>(),
+                sp.GetRequiredService<World>(),
+                sp.GetRequiredService<EventBus>(),
+                sp.GetRequiredService<Rules.IRuleMessenger>(),
+                sp.GetRequiredService<VisibilityFilter>(),
+                swell.IsActorInActiveSwell,
+                combat.IsInCombat);
+        });
         services.AddSingleton<SessionManager>();
         // Runtime-only (resets on reboot, ROM behavior) -- see WizlockState docs.
         services.AddSingleton<Login.WizlockState>();

@@ -182,6 +182,7 @@ builder.Services.AddSingleton<IGameModule, ConfigurationModule>();
 builder.Services.AddSingleton<IGameModule, ContentLoadingModule>();
 builder.Services.AddSingleton<QuestScriptCoverageVerifier>();
 builder.Services.AddSingleton<IGameModule, QuestStartupModule>();
+builder.Services.AddSingleton<IGameModule, InteractionStartupModule>();
 builder.Services.AddSingleton<IGameModule, CombatEventModule>();
 builder.Services.AddSingleton<IGameModule, SwellEventModule>();
 builder.Services.AddSingleton<IGameModule, WorldEventModule>();

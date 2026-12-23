@@ -83,6 +83,8 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<Tapestry.Engine.Rules.IClassAssigner, ClassAssigner>();
         services.AddSingleton<QuestModule>();
         services.AddSingleton<IJintApiModule>(sp => sp.GetRequiredService<QuestModule>());
+        services.AddSingleton<InteractionsModule>();
+        services.AddSingleton<IJintApiModule>(sp => sp.GetRequiredService<InteractionsModule>());
         services.AddSingleton<IJintApiModule, WatchModule>();
         services.AddSingleton<IJintApiModule, ArgsModule>();
         services.AddSingleton<FlowsModule>();
