@@ -43,6 +43,8 @@ public static class MobProperties
             PropertyValueType.ListString, appliesTo: new[] { EntityTypes.Npc });
         registry.RegisterEngineProperty(PatrolInterval, "Seconds between patrol movements",
             PropertyValueType.Int, appliesTo: new[] { EntityTypes.Npc });
+        registry.RegisterEngineProperty(Combat.EncounterRules.Property, "Encounter rule preset for fights with this mob, such as drill",
+            PropertyValueType.String, appliesTo: new[] { EntityTypes.Npc });
         registry.RegisterEngineProperty(ShopSells, "List of item IDs this shop sells",
             PropertyValueType.ListString, appliesTo: new[] { EntityTypes.Npc });
         registry.RegisterEngineProperty(BattleInterval, "Seconds between NPC combat actions",

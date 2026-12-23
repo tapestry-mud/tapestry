@@ -83,11 +83,13 @@ public class CombatModule : IJintApiModule
                     return "no_kill";
                 }
 
-                if (CombatManager.IsCounterTrainer(target))
+                var rules = EncounterRules.For(target);
+                if (rules.OneAtATime && !_combat.CanStartExclusive(attacker, target))
                 {
-                    if (!_combat.CanStartDrill(attacker, target)) { return "trainer-busy"; }
+                    return "trainer-busy";
                 }
-                else if (attacker.LocationRoomId != null)
+
+                if (rules.ObeysSafeRooms && attacker.LocationRoomId != null)
                 {
                     var room = _world.GetRoom(attacker.LocationRoomId);
                     if (room != null && room.HasTag("safe"))

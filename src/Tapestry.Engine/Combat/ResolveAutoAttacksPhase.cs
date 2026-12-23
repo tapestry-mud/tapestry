@@ -37,7 +37,7 @@ public class ResolveAutoAttacksPhase : ICombatPhase
                 continue;
             }
 
-            if (CombatManager.IsCounterTrainer(attacker) || CombatManager.IsCounterTrainer(target)) { continue; }
+            if (!EncounterRules.For(attacker).AutoAttacks || !EncounterRules.For(target).AutoAttacks) { continue; }
 
             if (context.SwellClockManager?.IsAutoAttackSuppressed(attacker.Id, target.Id) == true)
             {

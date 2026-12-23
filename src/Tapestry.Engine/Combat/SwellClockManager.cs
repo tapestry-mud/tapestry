@@ -109,7 +109,8 @@ public class SwellClockManager
         {
             Phase = SwellPhase.Baseline,
             PlayerId = playerId.Value,
-            PhaseEndsAtTick = CombatManager.IsCounterTrainer(boss) ? tick : tick + NextBaselineGap(boss)
+            // A one-beat encounter opens straight away. There is no fight to pace.
+            PhaseEndsAtTick = EncounterRules.For(boss).Continuous ? tick + NextBaselineGap(boss) : tick
         };
         _fights[boss.Id] = state;
         return state;
@@ -364,28 +365,34 @@ public class SwellClockManager
             ?? boss.GetProperty<string>($"swell_narration_{result.NarrationKey}")
             ?? DefaultNarration(result.Outcome);
         Publish("combat.swell.resolve", boss, state, narration);
-        if (CombatManager.IsCounterTrainer(boss))
+        var rules = EncounterRules.For(boss);
+
+        // A harmless encounter uses the real timing and validator, but its outcome touches
+        // no HP: no death, no corpse, no combat XP.
+        if (rules.Lethal)
         {
-            // A drill uses the real timing and validator, but never publishes
-            // a death, creates a corpse or awards combat XP. One blow per turn.
-            if (result.Outcome == WindowOutcome.Countered)
-            {
-                _vitalsService.Set(boss, VitalKind.Hp, 0, "combat.practice");
-                _vitalsService.Set(boss, VitalKind.Hp, boss.Stats.MaxHp, "combat.practice");
-            }
+            ApplyOutcome(boss, player, result.Outcome);
+        }
+
+        if (!rules.Continuous)
+        {
+            // One beat and it is over, whichever way it went.
             _fights.Remove(boss.Id);
             _combat.RemoveFromCombat(state.PlayerId, boss.Id);
             _eventBus.Publish(new GameEvent
             {
-                Type = "combat.practice.finished",
-                SourceEntityId = boss.Id,
-                TargetEntityId = state.PlayerId,
+                Type = "combat.drill.finished",
+                SourceEntityId = state.PlayerId,
+                TargetEntityId = boss.Id,
                 RoomId = boss.LocationRoomId,
-                Data = new Dictionary<string, object?> { ["success"] = result.Outcome == WindowOutcome.Countered }
+                Data = new Dictionary<string, object?>
+                {
+                    ["success"] = result.Outcome == WindowOutcome.Countered,
+                    ["templateId"] = boss.GetProperty<string>(CommonProperties.TemplateId),
+                }
             });
             return;
         }
-        ApplyOutcome(boss, player, result.Outcome);
 
         // Back to Baseline; schedule the next swell.
         state.Phase = SwellPhase.Baseline;

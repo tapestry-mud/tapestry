@@ -57,12 +57,11 @@ public class CombatManager
         }
     }
 
-    public static bool IsCounterTrainer(Entity target) =>
-        target.Type == EntityTypes.Npc && target.HasTag("counter_trainer")
-        && !string.IsNullOrEmpty(target.GetProperty<string>("swell_window"));
-
-    public bool CanStartDrill(Entity attacker, Entity target) =>
-        IsCounterTrainer(target) && attacker.Type == EntityTypes.Player
+    /// <summary>
+    /// A one-at-a-time encounter takes a player who is not fighting, against a mob that is free.
+    /// </summary>
+    public bool CanStartExclusive(Entity attacker, Entity target) =>
+        attacker.Type == EntityTypes.Player
         && attacker.LocationRoomId != null && attacker.LocationRoomId == target.LocationRoomId
         && !IsInCombat(attacker.Id) && !IsInCombat(target.Id);
 
@@ -73,11 +72,19 @@ public class CombatManager
             return false;
         }
 
-        if (IsCounterTrainer(target))
+        // A mob with encounter rules of its own is never the one who starts the fight.
+        if (EncounterRules.For(attacker).OneAtATime)
         {
-            if (!CanStartDrill(attacker, target)) { return false; }
+            return false;
         }
-        else if (attacker.LocationRoomId != null)
+
+        var rules = EncounterRules.For(target);
+        if (rules.OneAtATime && !CanStartExclusive(attacker, target))
+        {
+            return false;
+        }
+
+        if (rules.ObeysSafeRooms && attacker.LocationRoomId != null)
         {
             var room = _world.GetRoom(attacker.LocationRoomId);
             if (room != null && room.HasTag("safe"))

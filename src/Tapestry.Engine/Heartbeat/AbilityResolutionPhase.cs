@@ -185,7 +185,7 @@ public class AbilityResolutionPhase : IPulseHandler
         if (IsOffensiveCombatAbility(definition))
         {
             var target = ResolveTarget(entity, queued, context);
-            if (target == null || Combat.CombatManager.IsCounterTrainer(target))
+            if (target == null || !Combat.EncounterRules.For(target).TargetableByAbilities)
             {
                 return ValidationResult.Invalid_Target;
             }

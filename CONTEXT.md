@@ -191,6 +191,17 @@ A battle-pace command committed during a swell window to answer the telegraphed 
 The three swell outcomes: right counter, wrong counter, no counter. Unrelated to the
 weather system.
 
+**Encounter rules**:
+How a fight with one mob behaves: lethal or not, auto-attacks or not, obeys safe rooms or
+not, continuous or one beat, targetable by offensive abilities or not, one player at a time
+or not. A normal mob gets the defaults. A mob names a preset in its `encounter` property.
+Combat code asks the rules; it never looks for a special tag.
+
+**Drill**:
+The `drill` encounter preset: one real telegraph and window against a harmless partner,
+allowed in a safe room, one player at a time, over after a single beat. Ends with
+`combat.drill.finished` carrying a `success` flag. Quests watch it with a `drill` objective.
+
 **Dial**:
 A boss property lever driving swell timing and magnitude (`swell_window`,
 `swell_chunk_pct`, `tell`, ...). Dials are content, not code.

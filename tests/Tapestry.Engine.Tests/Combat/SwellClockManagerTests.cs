@@ -116,14 +116,14 @@ public class SwellClockManagerTests
         var dummy = CreateBoss();
         _room.AddTag("safe");
         Assert.False(_combat.Engage(player, dummy));
-        dummy.AddTag("counter_trainer");
+        dummy.SetProperty("encounter", "drill");
         Assert.False(_combat.Engage(dummy, player));
         Assert.True(_combat.Engage(player, dummy));
         Assert.False(_combat.Engage(next, dummy));
         var hp = new List<int>();
         _eventBus.Subscribe("entity.vital.changed", e => hp.Add((int)e.Data["new"]!));
         _eventBus.Subscribe("entity.vital.depleted", e => _events.Add(e));
-        _eventBus.Subscribe("combat.practice.finished", e => _events.Add(e));
+        _eventBus.Subscribe("combat.drill.finished", e => _events.Add(e));
 
         clock.AdvanceAll(0);
         Assert.Equal(SwellCommitResult.NotInWindow, clock.TryCommit(player.Id, "brace"));
@@ -134,12 +134,15 @@ public class SwellClockManagerTests
             Assert.Equal(SwellCommitResult.Accepted, clock.TryCommit(player.Id, verb));
         }
         clock.AdvanceAll(6);
-        Assert.Equal(answer == "correct" ? new[] { 0, 200 } : Array.Empty<int>(), hp);
+        Assert.Empty(hp);
         Assert.Equal(100, player.Stats.Hp);
         Assert.Equal(200, dummy.Stats.Hp);
         Assert.DoesNotContain(_events, e => e.Type == "entity.vital.depleted");
-        var result = Assert.Single(_events, e => e.Type == "combat.practice.finished");
+        var result = Assert.Single(_events, e => e.Type == "combat.drill.finished");
         Assert.Equal(answer == "correct", result.Data["success"]);
+        Assert.Equal(player.Id, result.SourceEntityId);
+        Assert.Equal(dummy.Id, result.TargetEntityId);
+        Assert.True(result.Data.ContainsKey("templateId"));
         Assert.False(_combat.IsInCombat(player.Id));
         Assert.True(_combat.Engage(next, dummy));
     }
@@ -501,7 +504,7 @@ public class SwellClockManagerTests
         RegisterDefaultValidator();
         var player = CreatePlayer();
         var dummy = CreateBoss();
-        dummy.AddTag("counter_trainer");
+        dummy.SetProperty("encounter", "drill");
         dummy.SetProperty("swell_early_whiff", "Wait for the opening.");
         Assert.True(_combat.Engage(player, dummy));
         clock.AdvanceAll(0);
