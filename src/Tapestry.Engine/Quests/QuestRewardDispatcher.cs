@@ -1,67 +1,26 @@
+using Tapestry.Engine.Rules;
+
 namespace Tapestry.Engine.Quests;
 
 /// <summary>
-/// Auto-applies all rewards from a QuestReward to a player entity on quest completion.
+/// Pays out a quest's rewards. A completion is never refused, so anything that
+/// will not fit in the player's hands lands at their feet.
 /// </summary>
 public class QuestRewardDispatcher : IQuestRewardDispatcher
 {
-    private readonly IQuestProgressionService _progression;
-    private readonly IQuestCurrencyService _currency;
-    private readonly IQuestProficiencyService _proficiency;
-    private readonly IQuestItemRegistry _items;
-    private readonly IQuestInventoryService _inventory;
+    private readonly RuleEngine _rules;
 
-    public QuestRewardDispatcher(
-        IQuestProgressionService progression,
-        IQuestCurrencyService currency,
-        IQuestProficiencyService proficiency,
-        IQuestItemRegistry items,
-        IQuestInventoryService inventory)
+    public QuestRewardDispatcher(RuleEngine rules)
     {
-        _progression = progression;
-        _currency = currency;
-        _proficiency = proficiency;
-        _items = items;
-        _inventory = inventory;
+        _rules = rules;
     }
 
-    public void Dispatch(Entity player, QuestReward? rewards)
+    public void Dispatch(Entity player, QuestReward? rewards, string? packNamespace = null)
     {
-        if (rewards == null) { return; }
-
-        if (rewards.Xp > 0)
+        if (rewards == null)
         {
-            _progression.GrantExperience(player.Id, rewards.Xp, "main", "quest");
+            return;
         }
-
-        if (rewards.Gold > 0)
-        {
-            _currency.AddGold(player, rewards.Gold, "quest_reward");
-        }
-
-        foreach (var abilityId in rewards.Abilities)
-        {
-            _proficiency.Learn(player.Id, abilityId, initialProficiency: 1);
-        }
-
-        if (!string.IsNullOrEmpty(rewards.ClassUnlock))
-        {
-            player.SetProperty("class", rewards.ClassUnlock);
-        }
-
-        if (!string.IsNullOrEmpty(rewards.RaceUnlock))
-        {
-            player.SetProperty("race", rewards.RaceUnlock);
-        }
-
-        foreach (var templateId in rewards.Items)
-        {
-            var item = _items.CreateItem(templateId);
-            if (item == null)
-            {
-                continue;
-            }
-            _inventory.PickUp(player, item, silent: true);
-        }
+        _rules.Run(new RuleContext(player, packNamespace), rewards.ToEffects(), EffectMode.Overflow);
     }
 }

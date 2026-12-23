@@ -8,17 +8,20 @@ public class QuestStartupModule : IGameModule
     private readonly QuestObjectiveWatcher _objectiveWatcher;
     private readonly QuestPersistenceService _persistenceService;
     private readonly QuestScriptCoverageVerifier _coverageVerifier;
+    private readonly QuestInteractions _interactions;
 
     public string Name => "QuestStartup";
 
     public QuestStartupModule(
         QuestObjectiveWatcher objectiveWatcher,
         QuestPersistenceService persistenceService,
-        QuestScriptCoverageVerifier coverageVerifier)
+        QuestScriptCoverageVerifier coverageVerifier,
+        QuestInteractions interactions)
     {
         _objectiveWatcher = objectiveWatcher;
         _persistenceService = persistenceService;
         _coverageVerifier = coverageVerifier;
+        _interactions = interactions;
     }
 
     public void Configure()
@@ -37,5 +40,9 @@ public class QuestStartupModule : IGameModule
         // Start persistence (subscribes to player.login), then the objective watcher.
         _persistenceService.Start();
         _objectiveWatcher.Start();
+
+        // Offers, answers, and quest verbs. Reference checking of the quest files themselves
+        // waits for the registration seal: see QuestValidator in GameLoopService.StartAsync.
+        _interactions.Start();
     }
 }

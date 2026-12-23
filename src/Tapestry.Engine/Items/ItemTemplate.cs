@@ -7,6 +7,8 @@ namespace Tapestry.Engine.Items;
 public class ItemTemplate
 {
     public string Id { get; set; } = "";
+    // Runtime-authored items may use an area ID in place of a pack namespace.
+    public bool IsAreaScoped { get; init; }
     public string Name { get; set; } = "";
     public string Type { get; set; } = "";
     public List<string> Tags { get; set; } = new();

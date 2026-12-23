@@ -19,6 +19,7 @@ public class PostLoginOrchestrator
         typeof(CharEffectsHandler),
         typeof(CharItemsHandler),
         typeof(RoomHandler),
+        typeof(RoomActionsHandler),
         typeof(WorldHandler),
     };
 

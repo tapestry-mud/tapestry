@@ -60,20 +60,28 @@ public class SwellClockManager
             .ToList();
         foreach (var id in stale)
         {
-            if (_fights.TryGetValue(id, out var staleFight))
-            {
-                _eventBus.Publish(new GameEvent
-                {
-                    Type = "combat.swell.abandoned",
-                    SourceEntityId = id,
-                    Data = new Dictionary<string, object?>
-                    {
-                        ["targetId"] = staleFight.PlayerId.ToString()
-                    }
-                });
-            }
-            _fights.Remove(id);
+            Abandon(id);
         }
+    }
+
+    private void Abandon(Guid bossId)
+    {
+        if (!_fights.Remove(bossId, out var fight)) { return; }
+        _eventBus.Publish(new GameEvent
+        {
+            Type = "combat.swell.abandoned",
+            SourceEntityId = bossId,
+            Data = new Dictionary<string, object?> { ["targetId"] = fight.PlayerId.ToString() }
+        });
+    }
+
+    private Guid? LiveTarget(Entity boss)
+    {
+        if (boss.Stats.Hp <= 0 || boss.LocationRoomId == null) { return null; }
+        var id = _combat.GetPrimaryTarget(boss.Id);
+        return id is Guid target && _world.GetEntity(target) is { } player
+            && player.Stats.Hp > 0 && player.LocationRoomId == boss.LocationRoomId
+            ? target : null;
     }
 
     private static bool IsSwellBoss(Entity e)
@@ -83,12 +91,15 @@ public class SwellClockManager
 
     private SwellState? EnsureFight(Entity boss, long tick)
     {
+        var playerId = LiveTarget(boss);
         if (_fights.TryGetValue(boss.Id, out var existing))
         {
-            return existing;
+            if (existing.PlayerId == playerId) { return existing; }
+            // Never pass another player's deadline, counter or prompt hold
+            // to their replacement. Start the new target at baseline.
+            Abandon(boss.Id);
         }
 
-        var playerId = _combat.GetPrimaryTarget(boss.Id);
         if (playerId == null)
         {
             return null;
@@ -98,7 +109,8 @@ public class SwellClockManager
         {
             Phase = SwellPhase.Baseline,
             PlayerId = playerId.Value,
-            PhaseEndsAtTick = tick + NextBaselineGap(boss)
+            // A one-beat encounter opens straight away. There is no fight to pace.
+            PhaseEndsAtTick = EncounterRules.For(boss).Continuous ? tick + NextBaselineGap(boss) : tick
         };
         _fights[boss.Id] = state;
         return state;
@@ -128,7 +140,10 @@ public class SwellClockManager
             case SwellPhase.Telegraph:
                 if (tick >= state.PhaseEndsAtTick)
                 {
-                    EnterWindow(boss, state, tick);
+                    // A premature commitment spends this beat. Resolve on the
+                    // original impact tick without advertising a second chance.
+                    if (state.CommittedVerb != null) { Resolve(boss, state, tick); }
+                    else { EnterWindow(boss, state, tick); }
                 }
                 else if (state.Mode == "stretch" && tick >= state.DecelNextTick)
                 {
@@ -155,12 +170,13 @@ public class SwellClockManager
         state.Tell = boss.GetProperty<string>("swell_tell") ?? "full";
         state.Mode = boss.GetProperty<string>("swell_mode") ?? "stretch";
         state.CommittedVerb = null;
+        state.ExtraWindowTicks = 0;
         state.Phase = SwellPhase.Telegraph;
         state.PhaseEndsAtTick = tick + Math.Max(1, boss.GetProperty<int>("swell_telegraph_ticks"));
 
         // Beat 0 carries the tell-valve wind-up (the identity read: full/shape/hidden).
         var text = ComposeTelegraph(boss, state, prefix);
-        Publish("combat.swell.telegraph", boss, state, text);
+        Publish("combat.swell.telegraph", boss, state, text, firstBeat: true);
 
         // Stretch: schedule the first decelerating cadence beat. Later beats wait longer (DecelGap),
         // so the wind-up decelerates across the telegraph budget - the playtest-winning feel, driven
@@ -211,8 +227,11 @@ public class SwellClockManager
     private void EnterWindow(Entity boss, SwellState state, long tick)
     {
         state.Phase = SwellPhase.Window;
-        state.PhaseEndsAtTick = tick + Math.Max(1, boss.GetProperty<int>("swell_window_ticks"));
-        Publish("combat.swell.window", boss, state, $"An opening! [{state.RequiredCounter}]");
+        state.PhaseEndsAtTick = tick + Math.Max(1, boss.GetProperty<int>("swell_window_ticks")) + state.ExtraWindowTicks;
+        // All encounters cue the timing. Only full coaching supplies the answer.
+        Publish("combat.swell.window", boss, state, state.Tell == "full"
+            ? $"An opening! [{state.RequiredCounter}]"
+            : "An opening!");
     }
 
     /// <summary>True when this attacker/target pair is mid-swell (Telegraph/Window/Resolve) - the auto-attack skips.</summary>
@@ -264,21 +283,48 @@ public class SwellClockManager
         return _fights.TryGetValue(entityId, out var state) && state.Phase != SwellPhase.Baseline;
     }
 
+    // Pack-controlled support can widen a single opening, never the boss's
+    // base timing. The first successful intervention owns this beat.
+    public bool TryExtendWindow(Guid bossId, int ticks)
+    {
+        if (ticks <= 0 || !_fights.TryGetValue(bossId, out var state)
+            || state.Phase is not (SwellPhase.Telegraph or SwellPhase.Window)
+            || state.CommittedVerb != null || state.ExtraWindowTicks != 0
+            || _world.GetEntity(bossId) is not { } boss || LiveTarget(boss) != state.PlayerId)
+        {
+            return false;
+        }
+        state.ExtraWindowTicks = ticks;
+        if (state.Phase == SwellPhase.Window) { state.PhaseEndsAtTick += ticks; }
+        return true;
+    }
+
     public SwellCommitResult TryCommit(Guid actorId, string verb)
     {
-        // Solo slice: the actor's primary target is the boss.
         var bossId = _combat.GetPrimaryTarget(actorId);
         if (bossId == null || !_fights.TryGetValue(bossId.Value, out var state))
         {
             return SwellCommitResult.NoSwellHere;
         }
-        if (state.Phase != SwellPhase.Window)
+        if (state.PlayerId != actorId || _world.GetEntity(bossId.Value) is not { } boss
+            || LiveTarget(boss) != actorId)
         {
-            return SwellCommitResult.NotInWindow;
+            return SwellCommitResult.NotTarget;
         }
         if (state.CommittedVerb != null)
         {
             return SwellCommitResult.AlreadyCommitted;
+        }
+        if (state.Phase == SwellPhase.Telegraph &&
+            !string.IsNullOrWhiteSpace(boss.GetProperty<string>("swell_early_whiff")) &&
+            IsKnownCounterVerb(actorId, verb))
+        {
+            state.CommittedVerb = verb;
+            return SwellCommitResult.TooEarly;
+        }
+        if (state.Phase != SwellPhase.Window)
+        {
+            return SwellCommitResult.NotInWindow;
         }
         state.CommittedVerb = verb;
         return SwellCommitResult.Accepted;
@@ -286,13 +332,23 @@ public class SwellClockManager
 
     private void Resolve(Entity boss, SwellState state, long tick)
     {
+        var premature = state.Phase == SwellPhase.Telegraph;
         state.Phase = SwellPhase.Resolve;
 
         var player = _world.GetEntity(state.PlayerId);
         var validator = _validators.Get(boss.GetProperty<string>("swell_window") ?? "");
 
         ValidationResult result;
-        if (validator == null || player == null)
+        if (premature)
+        {
+            result = new ValidationResult
+            {
+                Outcome = WindowOutcome.Whiffed,
+                NarrationKey = "whiffed",
+                Narration = boss.GetProperty<string>("swell_early_whiff")
+            };
+        }
+        else if (validator == null || player == null)
         {
             // Defensive: a swell boss must declare a registered validator. Treat absence as a weather.
             result = new ValidationResult { Outcome = WindowOutcome.Weathered, NarrationKey = "weathered" };
@@ -303,11 +359,40 @@ public class SwellClockManager
             result = validator(context);
         }
 
-        ApplyOutcome(boss, player, result.Outcome);
-
-        var narration = boss.GetProperty<string>($"swell_narration_{result.NarrationKey}")
+        // Deliver the final beat and release the prompt before a lethal
+        // outcome can move the character to a different room.
+        var narration = result.Narration
+            ?? boss.GetProperty<string>($"swell_narration_{result.NarrationKey}")
             ?? DefaultNarration(result.Outcome);
         Publish("combat.swell.resolve", boss, state, narration);
+        var rules = EncounterRules.For(boss);
+
+        // A harmless encounter uses the real timing and validator, but its outcome touches
+        // no HP: no death, no corpse, no combat XP.
+        if (rules.Lethal)
+        {
+            ApplyOutcome(boss, player, result.Outcome);
+        }
+
+        if (!rules.Continuous)
+        {
+            // One beat and it is over, whichever way it went.
+            _fights.Remove(boss.Id);
+            _combat.RemoveFromCombat(state.PlayerId, boss.Id);
+            _eventBus.Publish(new GameEvent
+            {
+                Type = "combat.drill.finished",
+                SourceEntityId = state.PlayerId,
+                TargetEntityId = boss.Id,
+                RoomId = boss.LocationRoomId,
+                Data = new Dictionary<string, object?>
+                {
+                    ["success"] = result.Outcome == WindowOutcome.Countered,
+                    ["templateId"] = boss.GetProperty<string>(CommonProperties.TemplateId),
+                }
+            });
+            return;
+        }
 
         // Back to Baseline; schedule the next swell.
         state.Phase = SwellPhase.Baseline;
@@ -386,7 +471,7 @@ public class SwellClockManager
         };
     }
 
-    private void Publish(string type, Entity boss, SwellState state, string text)
+    private void Publish(string type, Entity boss, SwellState state, string text, bool firstBeat = false)
     {
         _eventBus.Publish(new GameEvent
         {
@@ -396,6 +481,8 @@ public class SwellClockManager
             Data = new Dictionary<string, object?>
             {
                 ["targetId"] = state.PlayerId.ToString(),
+                ["firstBeat"] = firstBeat,
+                ["counter"] = type == "combat.swell.window" && state.Tell == "full" ? state.RequiredCounter : null,
                 ["text"] = text
             }
         });

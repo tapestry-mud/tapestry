@@ -57,6 +57,91 @@ public class QuestModuleTests
         };
 
     [Fact]
+    public void GetStatus_ReportsWhereAQuestStands()
+    {
+        var (rt, world, registry) = BuildRuntime();
+        registry.RegisterForTest(MakeQuest("test-status"));
+        var player = new Entity("player", "Asker");
+        world.TrackEntity(player);
+        var call = $"tapestry.quests.getStatus('{player.Id}', 'test-status')";
+
+        EsmTest.Eval(rt, call).Should().Be("open");
+        EsmTest.Eval(rt, $"tapestry.quests.offer('{player.Id}', 'test-status')");
+        EsmTest.Eval(rt, call).Should().Be("active");
+        EsmTest.Eval(rt, call.Replace("test-status", "no-such-quest")).Should().Be("unknown");
+    }
+
+    [Fact]
+    public void GetChoice_ListsOptionsWithTheirState()
+    {
+        var (rt, world, registry) = BuildRuntime();
+        foreach (var id in new[] { "fighter", "hunter" })
+        {
+            var option = MakeQuest(id);
+            option.Choice = "trade";
+            registry.RegisterForTest(option);
+        }
+        var player = new Entity("player", "Chooser");
+        world.TrackEntity(player);
+        EsmTest.Eval(rt, $"tapestry.quests.offer('{player.Id}', 'fighter')");
+
+        var summary = EsmTest.Eval(rt,
+            $"tapestry.quests.getChoice('{player.Id}', 'trade').map(o => o.id + '=' + o.status).sort().join(',')");
+
+        summary.Should().Be("fighter=active,hunter=closed");
+    }
+
+    [Fact]
+    public void RegisterCheck_AddsAPackCheck_ThatReceivesItsYamlArgument()
+    {
+        var (rt, world, _, provider) = BuildRuntimeFull();
+        var player = new Entity("player", "Checker");
+        world.TrackEntity(player);
+        EsmTest.Eval(rt, "tapestry.quests.registerCheck('name_is', (entityId, arg) => tapestry.world.getEntity(entityId).name === arg.name)");
+        provider.GetRequiredService<Tapestry.Engine.Registration.RegistrationPolicy>().Resolve();
+        var rules = provider.GetRequiredService<Tapestry.Engine.Rules.RuleEngine>();
+        var context = new Tapestry.Engine.Rules.RuleContext(player);
+
+        Dictionary<string, object?> Block(string name) =>
+            new() { ["name_is"] = new Dictionary<object, object> { ["name"] = name } };
+
+        rules.Passes(context, Block("Checker")).Should().BeTrue();
+        rules.Passes(context, Block("Somebody")).Should().BeFalse();
+    }
+
+    [Fact]
+    public void RegisterEffect_AddsAPackEffect()
+    {
+        var (rt, world, _, provider) = BuildRuntimeFull();
+        var player = new Entity("player", "Doer");
+        world.TrackEntity(player);
+        EsmTest.Eval(rt, "tapestry.quests.registerEffect('mark', (entityId, arg) => tapestry.world.setProperty(entityId, 'marked', arg))");
+        provider.GetRequiredService<Tapestry.Engine.Registration.RegistrationPolicy>().Resolve();
+        var rules = provider.GetRequiredService<Tapestry.Engine.Rules.RuleEngine>();
+
+        rules.Run(new Tapestry.Engine.Rules.RuleContext(player), [new Dictionary<string, object?> { ["mark"] = "yes" }], Tapestry.Engine.Rules.EffectMode.Overflow);
+
+        player.GetProperty<string>("marked").Should().Be("yes");
+    }
+
+    [Fact]
+    public void RecordMilestone_OnlyCreditsActiveStoryGoalsOnce()
+    {
+        var (rt, world, registry) = BuildRuntime();
+        var quest = MakeQuest("test-story");
+        quest.Stages[0].Objectives.Add(new QuestObjective { Id = "song", Type = "milestone" });
+        registry.RegisterForTest(quest);
+        var player = new Entity("player", "Singer");
+        world.TrackEntity(player);
+        var call = $"tapestry.quests.recordMilestone('{player.Id}', 'test-story', 'song')";
+        EsmTest.Eval(rt, call).Should().Be(false);
+        EsmTest.Eval(rt, $"tapestry.quests.offer('{player.Id}', 'test-story')");
+        EsmTest.Eval(rt, call.Replace("'song'", "'obj-0'")).Should().Be(false);
+        EsmTest.Eval(rt, call).Should().Be(true);
+        EsmTest.Eval(rt, call).Should().Be(false);
+    }
+
+    [Fact]
     public void IsActive_ReturnsFalse_WhenQuestNotStarted()
     {
         var (rt, world, _) = BuildRuntime();
@@ -196,5 +281,47 @@ public class QuestModuleTests
         var result = EsmTest.Eval(rt, $"tapestry.quests.hasQuestMarker('{playerId}', 'some-template')");
 
         result.Should().Be(false);
+    }
+
+    [Fact]
+    public void GetState_SaysWhichQuestIsAChapterOfALine()
+    {
+        var (rt, world, registry, provider) = BuildRuntimeFull();
+        registry.RegisterForTest(MakeQuest("test-chapter"));
+        registry.RegisterForTest(MakeQuest("test-errand"));
+        provider.GetRequiredService<QuestLineRegistry>().Register(new QuestLine { Id = "test-main", Chapters = ["test-chapter"] });
+        var player = new Entity("player", "Asker");
+        world.TrackEntity(player);
+        EsmTest.Eval(rt, $"tapestry.quests.offer('{player.Id}', 'test-chapter')");
+        EsmTest.Eval(rt, $"tapestry.quests.offer('{player.Id}', 'test-errand')");
+
+        var chapters = EsmTest.Eval(rt,
+            $"tapestry.quests.getState('{player.Id}').active.filter(q => q.chapter).map(q => q.questId).join(',')");
+
+        chapters.Should().Be("test-chapter");
+    }
+
+    [Fact]
+    public void AScriptPublishingKillCredit_CountsTheKillForThatPlayer()
+    {
+        // MakeQuest is "kill a goblin", one needed. This is the whole seam a combat pack uses.
+        var (rt, world, registry, provider) = BuildRuntimeFull();
+        provider.GetRequiredService<QuestObjectiveWatcher>().Start();
+        registry.RegisterForTest(MakeQuest("test-hunt"));
+        var killer = new Entity("player", "Killer");
+        var friend = new Entity("player", "Friend");
+        var goblin = new Entity("npc", "a goblin");
+        world.TrackEntity(killer);
+        world.TrackEntity(friend);
+        world.TrackEntity(goblin);
+        EsmTest.Eval(rt, $"tapestry.quests.offer('{killer.Id}', 'test-hunt')");
+        EsmTest.Eval(rt, $"tapestry.quests.offer('{friend.Id}', 'test-hunt')");
+
+        // The engine announces the kill first. The pack answers inside that announcement.
+        provider.GetRequiredService<EventBus>().Publish(new GameEvent { Type = "combat.kill", SourceEntityId = killer.Id, TargetEntityId = goblin.Id });
+        EsmTest.Eval(rt, $"tapestry.events.publish('combat.kill.credit', {{ playerId: '{friend.Id}', victimId: '{goblin.Id}', templateId: 'goblin' }})");
+
+        EsmTest.Eval(rt, $"tapestry.quests.getStatus('{friend.Id}', 'test-hunt')").Should().Be("done");
+        EsmTest.Eval(rt, $"tapestry.quests.getStatus('{killer.Id}', 'test-hunt')").Should().Be("active");
     }
 }

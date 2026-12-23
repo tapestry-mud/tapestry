@@ -104,6 +104,79 @@ the verb to a handler and invokes it.
   drop-all-input. (src/Tapestry.Engine/CommandRouter.cs:72;
   src/Tapestry.Engine/CommandRouter.cs:92)
 
+### Contextual interactions (2026-12-23, not yet folded into this spec)
+
+Built on the `feat/contextual-interactions` branch. An interaction is something a player
+can do only where it exists. It is not a command: it adds nothing to the command registry,
+the command list or help, and two packs may use the same verb without colliding.
+
+- **What one is.** A verb (`pick apples`, `rub`) or a watched command, attached to exactly
+  one room, NPC template or item template, with an owner pack, a check, an effect, a pace
+  and an optional `hint: never`. Interactions are recorded through the seal under the kind
+  `interaction`, with a name that carries the owner.
+  (src/Tapestry.Engine/Interactions/Interaction.cs;
+  src/Tapestry.Engine/Interactions/InteractionRegistry.cs)
+- **Reach.** A player reaches, nearest first: an item they hold, an item on the floor, an
+  NPC in the room, the room itself. Things the player cannot see are out of reach.
+  (src/Tapestry.Engine/Interactions/InteractionService.cs)
+- **Matching.** A verb of several words, and any verb on a room, is matched word for word
+  with the same number of words. A one-word verb on an NPC or an item takes its noun from
+  that thing's own keywords and name, and needs a noun. With no number the noun means the
+  nearest thing of that name the verb works on. With a number (`2.stone`) it is counted
+  the way the `visible` argument type counts: among everything of that name, held things
+  first, then the room, so LOOK 2.STONE and RUB 2.STONE are the same stone. Each typed
+  word may be an abbreviation of the word it stands for, as with commands.
+  (src/Tapestry.Engine/Interactions/InteractionService.cs)
+- **One input, one effect.** Matches are ordered: verb typed in full before abbreviated,
+  then nearest reach, then higher priority, then earlier registered. The first one whose
+  check applies runs, and no other. A match that would only repeat something already done
+  yields to one that would do something new. A recovery (done once, and it would give back
+  something lost) is a repeat for this order, but it is listed.
+  (src/Tapestry.Engine/Interactions/InteractionService.cs)
+- **Where it sits in dispatch.** In order: an interaction with its verb typed in full, a
+  command typed as its own keyword or alias (that the actor may use), an abbreviated
+  interaction, then a command by prefix as before. With no interaction in reach the router
+  behaves exactly as it did. Mobs never use interactions.
+  (src/Tapestry.Engine/CommandRouter.cs)
+- **When nothing applies.** The command runs, if there is one. If there is none, or the
+  actor lacks its privilege role: an interaction in reach that had a line for this player
+  says it; otherwise a word that is some interaction's verb somewhere gets
+  "You can't do that here." and is not logged as bad input; otherwise "Huh?" as before.
+  A one-word verb typed with no noun, at a thing it would work on and may be listed for,
+  gets "Rub what?" instead.
+  (src/Tapestry.Engine/CommandRouter.cs;
+  src/Tapestry.Engine/Interactions/InteractionService.cs)
+- **Pace.** `free` (the default) always runs. `battle` is held while a swell is open for
+  the actor, with the same line a battle command gets. `calm` is refused while the actor
+  is fighting. A refusal consumes the input; it does not fall through to a command.
+  (src/Tapestry.Engine/Interactions/InteractionService.cs)
+- **Counting an existing command.** A command registered with `reportsSuccess: true` whose
+  handler returns exactly `true` publishes `command.succeeded` with `command` (the
+  canonical keyword) and `targets` (the ids its arguments resolved to). An interaction
+  declared with `command:` instead of `verb:` runs on that event when its thing is among
+  the targets, or when it is attached to the room the actor is in. Permissions, pace and
+  validation are the command's own, because the command itself ran.
+  (src/Tapestry.Scripting/Modules/CommandsModule.cs;
+  src/Tapestry.Engine/Interactions/InteractionService.cs)
+- **After one runs** the engine publishes `interaction.performed` (source the player,
+  target the thing, data `name` and `owner`).
+  (src/Tapestry.Engine/Interactions/InteractionService.cs)
+- **Boot checks** (after the seal, for interactions from any source): a verb whose first
+  word is the exact keyword or alias of a privilege-gated command is a boot error. Sharing
+  a first word with an ordinary command is allowed and logged once. A watched command must
+  exist, must be named by its keyword and not an alias, and must report success. A script
+  interaction must be attached to a room, NPC or item that exists (a quest's places are
+  checked with the quest). A lenient pack gets warnings instead.
+  (src/Tapestry.Engine/Quests/QuestValidator.cs)
+- **Discovery.** `InteractionService.ListFor(player)` gives what would do something new
+  for that player here, and any recovery, never a hidden one and never a plain repeat. It
+  feeds GMCP `Room.Actions` and the script call `tapestry.interactions.listFor`.
+  `hint: never` removes an interaction from every listing. A listing for something a quest
+  declared also carries `questId`, `questName` and `questRole`: `offer`, `objective`, or
+  `recovery` while it is one. Anything else is listed with no quest fields.
+  (src/Tapestry.Engine/Interactions/InteractionService.cs;
+  src/Tapestry.Server/Gmcp/Handlers/RoomActionsHandler.cs)
+
 ## Rejected and Reverted
 
 - None on record.

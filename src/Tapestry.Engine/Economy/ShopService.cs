@@ -131,6 +131,7 @@ public class ShopService
         {
             return new ShopBuyResult(ShopReason.ItemNotForSale, null, price, playerGold);
         }
+        ItemProvenance.StampSource(item, ItemProvenance.Shop, npc.GetProperty<string>(CommonProperties.TemplateId));
         _world.TrackEntity(item);
         player.AddToContents(item);
         var newGold = player.GetProperty<int>(CurrencyProperties.Gold);
@@ -139,7 +140,11 @@ public class ShopService
 
     public ShopSellResult Sell(Entity player, Entity npc, string itemQuery)
     {
-        var item = ResolveInventoryItem(player, itemQuery);
+        var (item, ambiguous) = ResolveInventoryItem(player, itemQuery);
+        if (ambiguous)
+        {
+            return new ShopSellResult(ShopReason.AmbiguousItem, null, 0, player.GetProperty<int>(CurrencyProperties.Gold));
+        }
         if (item == null)
         {
             return new ShopSellResult(ShopReason.ItemNotInInventory, null, 0, player.GetProperty<int>(CurrencyProperties.Gold));
@@ -195,13 +200,20 @@ public class ShopService
     public ShopValueResult Value(Entity player, Entity npc, string itemQuery)
     {
         // Inventory-first: check if player has item matching query
-        var inventoryItem = ResolveInventoryItem(player, itemQuery);
+        var (inventoryItem, ambiguous) = ResolveInventoryItem(player, itemQuery);
+        if (ambiguous) { return new ShopValueResult(ShopReason.AmbiguousItem, null, 0, ValueScope.Inventory); }
         if (inventoryItem != null)
         {
+            if (inventoryItem.HasTag(CurrencyProperties.NoSellTag))
+            {
+                return new ShopValueResult(ShopReason.ItemIsNoSell, inventoryItem.Name, 0, ValueScope.Inventory);
+            }
             var rawValue = GetEntityValue(inventoryItem);
-            var sellPrice = rawValue > 0
-                ? ComputeSellPrice(npc, rawValue)
-                : 0;
+            if (rawValue <= 0)
+            {
+                return new ShopValueResult(ShopReason.ItemValueZero, inventoryItem.Name, 0, ValueScope.Inventory);
+            }
+            var sellPrice = ComputeSellPrice(npc, rawValue);
             return new ShopValueResult(ShopReason.Ok, inventoryItem.Name, sellPrice, ValueScope.Inventory);
         }
 
@@ -241,7 +253,8 @@ public class ShopService
             var templateName = StripArticle(template.Name).ToLowerInvariant();
             var shortFormNormalized = shortForm.Replace('-', ' ').ToLowerInvariant();
 
-            if (!templateName.StartsWith(normalizedQuery) && !shortFormNormalized.StartsWith(normalizedQuery))
+            if (!templateName.StartsWith(normalizedQuery) && !shortFormNormalized.StartsWith(normalizedQuery)
+                && !template.Keywords.Contains(query, StringComparer.OrdinalIgnoreCase))
             {
                 continue;
             }
@@ -260,14 +273,21 @@ public class ShopService
         return match.HasValue ? (match.Value.templateId, match.Value.name, match.Value.value) : (null, null, 0);
     }
 
-    private Entity? ResolveInventoryItem(Entity player, string query)
+    private static (Entity? Item, bool Ambiguous) ResolveInventoryItem(Entity player, string query)
     {
-        var normalizedQuery = StripArticle(query).ToLowerInvariant();
-        return player.Contents.FirstOrDefault(item =>
+        // A quote is bound to one specific item. Recheck ownership at sale time.
+        if (Guid.TryParse(query, out var id))
         {
-            var itemName = StripArticle(item.Name).ToLowerInvariant();
-            return itemName.StartsWith(normalizedQuery);
-        });
+            return (player.Contents.FirstOrDefault(item => item.Id == id), false);
+        }
+
+        var key = StripArticle(query.Trim());
+        if (key.Length == 0) { return (null, false); }
+        var matches = player.Contents.Where(item =>
+            item.HasKeyword(key) || StripArticle(item.Name).StartsWith(key, StringComparison.OrdinalIgnoreCase)
+            || item.Name.Split(' ', '-').Any(word => word.StartsWith(key, StringComparison.OrdinalIgnoreCase)))
+            .Take(2).ToArray();
+        return (matches.FirstOrDefault(), matches.Length > 1);
     }
 
     // Handles int, long, double from YAML; returns 0 for anything else (dict, null, etc.)

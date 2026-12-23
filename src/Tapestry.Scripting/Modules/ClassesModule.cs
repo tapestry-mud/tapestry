@@ -10,6 +10,7 @@ using Tapestry.Engine.Races;
 using Tapestry.Engine.Registration;
 using Tapestry.Engine.Stats;
 using JintEngine = Jint.Engine;
+using Tapestry.Scripting.Services;
 
 namespace Tapestry.Scripting.Modules;
 
@@ -227,31 +228,11 @@ public class ClassesModule : IJintApiModule
             setClass = new Action<string, string>((entityIdStr, classId) =>
             {
                 if (!Guid.TryParse(entityIdStr, out var entityId)) { return; }
-                var def = _registry.Get(classId);
-                if (def == null) { return; }
                 var entity = _world.GetEntity(entityId);
                 if (entity == null) { return; }
 
-                entity.SetProperty("class", classId);
-
-                _gmcp.Send(entityId, "Response.Char.Class", new
-                {
-                    class_id = classId,
-                    class_name = def.Name,
-                    track = def.Track
-                });
-
-                var levelMap = entity.GetProperty<Dictionary<string, int>>(ProgressionProperties.Level);
-                var level = levelMap != null && levelMap.TryGetValue(def.Track, out var lvl) ? lvl : 0;
-                if (level < 1) { level = 1; }
-
-                foreach (var entry in def.Path)
-                {
-                    if (entry.Level <= level)
-                    {
-                        _proficiency.Learn(entityId, entry.AbilityId, 1);
-                    }
-                }
+                // Quests grant classes through the same assigner, so the two cannot drift.
+                new ClassAssigner(_registry, _proficiency, _gmcp).SetClass(entity, classId);
             })
         };
     }

@@ -543,7 +543,7 @@ public class InventoryModule : IJintApiModule
                     return null;
                 }
 
-                _inventoryManager.Give(container, entity, item, silent: true);
+                _inventoryManager.TakeFrom(container, entity, item);
 
                 return new { denied = false, name = item.Name, id = item.Id.ToString() };
             }),
@@ -606,7 +606,7 @@ public class InventoryModule : IJintApiModule
                 var taken = new List<object>();
                 foreach (var item in items)
                 {
-                    _inventoryManager.Give(container, entity, item, silent: true);
+                    _inventoryManager.TakeFrom(container, entity, item);
                     taken.Add(new { id = item.Id.ToString(), name = item.Name });
                 }
 

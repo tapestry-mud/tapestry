@@ -29,6 +29,9 @@ public class FlowEngine
 
     public string DefaultSpawnRoomId { get; set; } = "tapestry-core:recall";
 
+    /// <summary>Disable when the world presents its own first room after an intro.</summary>
+    public bool LookOnCreation { get; set; } = true;
+
     /// Factory used by Restart to rebuild a fresh entity with the same name.
     /// TelnetService sets this on startup so stat defaults match initial creation.
     public Func<string, Entity>? NewPlayerEntityFactory { get; set; }
@@ -243,7 +246,10 @@ public class FlowEngine
         session.SendLine("");
 
         session.EnqueueInput("motd");
-        session.EnqueueInput("look");
+        if (LookOnCreation)
+        {
+            session.EnqueueInput("look");
+        }
     }
 
     /// <summary>

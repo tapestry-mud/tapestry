@@ -181,6 +181,21 @@ public class FlowEngineTests
     }
 
     [Fact]
+    public void World_can_present_its_own_first_room_after_motd()
+    {
+        var (engine, registry, sessions, world, _) = CreateEngine();
+        engine.LookOnCreation = false;
+        registry.Register(MakeFlow());
+        var session = MakeCreatingSession(world, sessions);
+        engine.Trigger(session, "new_player_connect");
+        session.CurrentFlow!.HandleInput("1");
+
+        session.TryDequeueInput(out var command).Should().BeTrue();
+        command.Should().Be("motd");
+        session.TryDequeueInput(out _).Should().BeFalse();
+    }
+
+    [Fact]
     public void Complete_creating_phase_enqueues_motd_and_look()
     {
         var (engine, registry, sessions, world, _) = CreateEngine();

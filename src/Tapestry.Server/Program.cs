@@ -165,6 +165,7 @@ builder.Services.AddSingleton<Tapestry.Contracts.IGmcpPackageHandler, Tapestry.S
 builder.Services.AddSingleton<Tapestry.Contracts.IGmcpPackageHandler, Tapestry.Server.Gmcp.Handlers.CharEffectsHandler>();
 builder.Services.AddSingleton<Tapestry.Contracts.IGmcpPackageHandler, Tapestry.Server.Gmcp.Handlers.CharItemsHandler>();
 builder.Services.AddSingleton<Tapestry.Contracts.IGmcpPackageHandler, Tapestry.Server.Gmcp.Handlers.RoomHandler>();
+builder.Services.AddSingleton<Tapestry.Contracts.IGmcpPackageHandler, Tapestry.Server.Gmcp.Handlers.RoomActionsHandler>();
 builder.Services.AddSingleton<Tapestry.Contracts.IGmcpPackageHandler, Tapestry.Server.Gmcp.Handlers.WorldHandler>();
 builder.Services.AddSingleton<Tapestry.Contracts.IGmcpPackageHandler, Tapestry.Server.Gmcp.Handlers.CharCombatHandler>();
 builder.Services.AddSingleton<Tapestry.Contracts.IGmcpPackageHandler, Tapestry.Server.Gmcp.Handlers.CommHandler>();
@@ -182,6 +183,7 @@ builder.Services.AddSingleton<IGameModule, ConfigurationModule>();
 builder.Services.AddSingleton<IGameModule, ContentLoadingModule>();
 builder.Services.AddSingleton<QuestScriptCoverageVerifier>();
 builder.Services.AddSingleton<IGameModule, QuestStartupModule>();
+builder.Services.AddSingleton<IGameModule, InteractionStartupModule>();
 builder.Services.AddSingleton<IGameModule, CombatEventModule>();
 builder.Services.AddSingleton<IGameModule, SwellEventModule>();
 builder.Services.AddSingleton<IGameModule, WorldEventModule>();

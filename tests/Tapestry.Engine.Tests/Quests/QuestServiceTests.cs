@@ -32,6 +32,42 @@ public class QuestServiceTests
         return (service, repo, bus, player, scriptLoader, rewards, persistence);
     }
 
+    [Theory]
+    [InlineData(20)]
+    [InlineData(46)]
+    [InlineData(80)]
+    public void NewQuestPanel_KeepsTheWholeObjectiveInsideTheFrame(int width)
+    {
+        var quest = MakeKillQuest();
+        quest.Stages[0].Description = "North twice from the lodge, then west. TRACK at the ford. GIVE CAST TO LYSA.";
+        quest.Stages[0].Objectives[0].Description = quest.Stages[0].Description;
+        var registry = new QuestRegistry();
+        registry.RegisterForTest(quest);
+        var bus = new EventBus();
+        var service = new QuestService(registry, new QuestStateRepository(), bus,
+            new QuestConfig { ActiveCap = 10 }, null, new FakeQuestRewardDispatcher(), new FakePersistence(),
+            widths: new Tapestry.Engine.Text.OutputWidthService(new Tapestry.Data.ServerConfig()));
+        var player = new Entity("player", "Alice");
+        player.SetProperty(CommonProperties.ScreenWidth, width);
+        player.SetProperty(ProgressionProperties.Level, new Dictionary<string, int> { ["main"] = 1 });
+        string? panel = null;
+        bus.Subscribe("quest.started", evt => panel = (string)evt.Data["bannerText"]!);
+        service.AcceptQuest(player, quest.Id).Should().Be(AcceptQuestResult.Accepted);
+        var lines = System.Text.RegularExpressions.Regex.Replace(panel!, "<[^>]+>", "")
+            .Split("\r\n", StringSplitOptions.RemoveEmptyEntries);
+        foreach (var line in lines)
+        {
+            if (!line.StartsWith("|=") && !line.StartsWith("|-"))
+            {
+                line.Should().StartWith("| ").And.EndWith(" |");
+            }
+            line.Should().HaveLength(width).And.StartWith("|").And.EndWith("|");
+        }
+        var plain = string.Join(" ", lines.Select(line => line.Trim('|', ' ')));
+        plain.Should().Contain("[0/3]").And.Contain(quest.Stages[0].Description);
+        plain.Split("TRACK").Should().HaveCount(2);
+    }
+
     private static QuestDefinition MakeKillQuest(string id = "test:kill-quest") => new()
     {
         Id = id,
@@ -361,7 +397,7 @@ internal class FakeQuestRewardDispatcher : IQuestRewardDispatcher
     public QuestReward? LastRewards { get; private set; }
     public Entity? LastPlayer { get; private set; }
 
-    public void Dispatch(Entity player, QuestReward? rewards)
+    public void Dispatch(Entity player, QuestReward? rewards, string? packNamespace = null)
     {
         DispatchCallCount++;
         LastPlayer = player;

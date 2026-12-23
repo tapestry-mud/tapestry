@@ -197,4 +197,49 @@ public class InventoryManagerTests
         entity.SetProperty(ConsumableProperties.MaxCharges, maxCharges);
         return entity;
     }
+
+    [Fact]
+    public void TakeFrom_MovesTheItem_AndTellsTheWorldTheTakerPickedItUp()
+    {
+        // Looting a corpse has to count for anything that watches pickups: quest collect
+        // objectives, quest checks, the inventory panel.
+        var (mgr, bus, world) = Setup();
+        var room = new Room("test", "Test", "Test room");
+        world.AddRoom(room);
+        var player = new Entity("player", "Rand");
+        room.AddEntity(player);
+        var corpse = new Entity("container", "the corpse of a wolf");
+        room.AddEntity(corpse);
+        var pelt = new Entity("item", "a pelt");
+        pelt.SetProperty(CommonProperties.TemplateId, "village:pelt");
+        corpse.AddToContents(pelt);
+        GameEvent? seen = null;
+        bus.Subscribe("entity.item.picked_up", evt => { seen = evt; });
+
+        mgr.TakeFrom(corpse, player, pelt).Should().BeTrue();
+
+        player.Contents.Should().Contain(pelt);
+        corpse.Contents.Should().NotContain(pelt);
+        seen.Should().NotBeNull();
+        seen!.SourceEntityId.Should().Be(player.Id);
+        seen.TargetEntityId.Should().Be(pelt.Id);
+        seen.Data["templateId"].Should().Be("village:pelt");
+        seen.Data["containerId"].Should().Be(corpse.Id);
+    }
+
+    [Fact]
+    public void TakeFrom_AnItemThatIsNotInside_DoesNothing()
+    {
+        var (mgr, bus, _) = Setup();
+        var player = new Entity("player", "Rand");
+        var corpse = new Entity("container", "the corpse of a wolf");
+        var pelt = new Entity("item", "a pelt");
+        var events = 0;
+        bus.Subscribe("entity.item.picked_up", _ => { events++; });
+
+        mgr.TakeFrom(corpse, player, pelt).Should().BeFalse();
+
+        player.Contents.Should().BeEmpty();
+        events.Should().Be(0);
+    }
 }

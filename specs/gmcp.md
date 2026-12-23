@@ -66,6 +66,16 @@ printed to the screen is available as structured data (README.md:162).
   - `World.Display.Colors` (DisplayHandler.cs)
   - `World.Time`, `World.Weather` (WorldHandler.cs)
   - `Room.Info`, `Room.Nearby`, `Room.WrongDir` (RoomHandler.cs)
+  - `Room.Actions` (RoomActionsHandler.cs) - `{ actions: [{ command, on, kind }] }`: what
+    the player can do where they stand beyond ordinary commands. `command` is what to
+    type, `on` is the name of the NPC or item (left out for a room), `kind` is `room`,
+    `npc` or `item`. Sent in the login burst (an empty list included) and again only when
+    the list changes: on a move or a flee, a quest step, an interaction, an item picked up
+    or dropped in the room or handed to someone there, or an NPC walking into or out of
+    the room. An action a quest declared also has `questId`, `questName` and `questRole`
+    (`offer`, `objective` or `recovery`); any other action has none of the three, and a
+    change of role alone re-sends the list. Added 2026-12-23 on the
+    `feat/contextual-interactions` branch, not yet folded.
   - `Quest.List`, `Quest.Update`, `Quest.Complete`, `Quest.Abandon` (QuestHandler.cs)
   - `Notification.Show` (NotificationHandler.cs)
   - `Char.Login.Phase`, `Login.Prompt`, `Flow.Step`, `Flow.Help` (LoginHandler.cs)

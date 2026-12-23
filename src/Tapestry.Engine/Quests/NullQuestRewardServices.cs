@@ -17,6 +17,9 @@ internal sealed class NullQuestCurrencyService : IQuestCurrencyService
 internal sealed class NullQuestProficiencyService : IQuestProficiencyService
 {
     public void Learn(Guid entityId, string abilityId, int initialProficiency = 1) { }
+    public int? GetProficiency(Guid entityId, string abilityId) => null;
+    public void SetProficiency(Guid entityId, string abilityId, int value) { }
+    public void SetCap(Guid entityId, string abilityId, int capValue) { }
 }
 
 internal sealed class NullQuestItemRegistry : IQuestItemRegistry

@@ -148,6 +148,7 @@ public class SpawnManager
                 continue;
             }
 
+            ItemProvenance.StampCarried(item, entity, ItemProvenance.World);
             var slot = item.GetProperty<string>(InventoryProperties.Slot);
             if (slot != null)
             {
@@ -177,6 +178,7 @@ public class SpawnManager
                 var lootItem = _itemRegistry.CreateItem(lootItemId);
                 if (lootItem != null)
                 {
+                    ItemProvenance.StampCarried(lootItem, entity, ItemProvenance.World);
                     entity.AddToContents(lootItem);
                     _world.TrackEntity(lootItem);
                 }
@@ -239,6 +241,7 @@ public class SpawnManager
             var item = _itemRegistry.CreateItem(itemId);
             if (item != null)
             {
+                ItemProvenance.StampCarried(item, entity, ItemProvenance.World);
                 entity.AddToContents(item);
                 _world.TrackEntity(item);
             }
@@ -380,6 +383,7 @@ public class SpawnManager
                     break;
                 }
 
+                ItemProvenance.StampSource(instance, ItemProvenance.World);
                 addChild(instance);
                 _world.TrackEntity(instance);
                 present.Add(instance);

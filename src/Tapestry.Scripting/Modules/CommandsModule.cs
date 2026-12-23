@@ -205,6 +205,11 @@ public class CommandsModule : IJintApiModule
             };
         }
 
+        // reportsSuccess: true -- the handler returns true when it did the thing, and the engine
+        // announces it so an interaction can count it.
+        var reportsVal = obj.Get("reportsSuccess");
+        var reportsSuccess = reportsVal.Type == Types.Boolean && (bool)reportsVal.ToObject()!;
+
         // admin: true shorthand -- wins over explicit visibleTo
         var adminVal = obj.Get("admin");
         var isAdmin = adminVal.Type == Types.Boolean && (bool)adminVal.ToObject()!;
@@ -261,7 +266,7 @@ public class CommandsModule : IJintApiModule
         var capturedPace = paceValue;
 
         Action<ActorContext> actorHandler =
-            actorCtx => { InvokeActorHandler(engine, handler, actorCtx, capturedArgDefs, capturedGmcp); };
+            actorCtx => { InvokeActorHandler(engine, handler, actorCtx, capturedArgDefs, capturedGmcp, reportsSuccess ? name : null); };
 
         // Declarative: accumulate a candidate. The real Register replays — with the identical
         // argument list — at Resolve() (the seal barrier), so a same-name command from two packs
@@ -282,7 +287,8 @@ public class CommandsModule : IJintApiModule
                 roles: roles,
                 argDefinitions: argDefinitions,
                 gmcp: gmcpConfig,
-                pace: capturedPace),
+                pace: capturedPace,
+                reportsSuccess: reportsSuccess),
             SourceFile: sourceFile,
             Line: 0));
     }
@@ -332,9 +338,42 @@ public class CommandsModule : IJintApiModule
         return result.ToArray();
     }
 
+    // The ids of everything a command's typed arguments resolved to.
+    private static List<string> ResolvedIds(object args)
+    {
+        var ids = new List<string>();
+        if (args is not Dictionary<string, object?> resolved)
+        {
+            return ids;
+        }
+        foreach (var value in resolved.Values)
+        {
+            Collect(value, ids);
+        }
+        return ids;
+    }
+
+    private static void Collect(object? value, List<string> ids)
+    {
+        if (value is IDictionary<string, object?> found)
+        {
+            if (found.TryGetValue("id", out var id) && id is string text && !ids.Contains(text))
+            {
+                ids.Add(text);
+            }
+        }
+        else if (value is not string && value is System.Collections.IEnumerable many)
+        {
+            foreach (var one in many)
+            {
+                Collect(one, ids);
+            }
+        }
+    }
+
     private void InvokeActorHandler(
         JintEngine engine, JsValue handler, ActorContext actorCtx,
-        Dictionary<string, ArgDefinition>? argDefs, GmcpConfig? gmcpConfig)
+        Dictionary<string, ArgDefinition>? argDefs, GmcpConfig? gmcpConfig, string? reportsAs = null)
     {
         var isMob = actorCtx.Source == "mob";
         var name = isMob
@@ -403,13 +442,29 @@ public class CommandsModule : IJintApiModule
             })
         };
 
+        JsValue? result = null;
         try
         {
-            engine.Invoke(handler, null, new object[] { actorObj, argsToPass });
+            result = engine.Invoke(handler, null, new object[] { actorObj, argsToPass });
         }
         finally
         {
             if (!isMob) { _responseContext.Reset(actorCtx.EntityId); }
+        }
+
+        // A command that has opted in says it worked by returning exactly true. The event
+        // carries the command's own name, whatever abbreviation was typed, and the things its
+        // arguments resolved to.
+        if (reportsAs != null && !isMob && result != null
+            && result.Type == Types.Boolean && (bool)result.ToObject()!)
+        {
+            _eventBus.Publish(new GameEvent
+            {
+                Type = "command.succeeded",
+                SourceEntityId = actorCtx.EntityId,
+                RoomId = string.IsNullOrEmpty(roomId) ? null : roomId,
+                Data = { ["command"] = reportsAs, ["targets"] = ResolvedIds(argsToPass) }
+            });
         }
 
         // GMCP auto-publish after every player command (unless disabled)

@@ -27,6 +27,26 @@ namespace Tapestry.Scripting.Tests;
 public class JintRuntimeTests
 {
     [Fact]
+    public void Equipment_ShowsTemplateAndIndexedRingsOnce()
+    {
+        var (runtime, ctx) = CreateRuntime();
+        var mob = new Entity("npc", "Keeper");
+        mob.SetEquipment("finger", new Entity("item", "Silver"));
+        mob.SetEquipment("finger:0", new Entity("item", "Gold"));
+        ctx.World.TrackEntity(mob);
+        EsmTest.Load(runtime, "test-pack", """
+            tapestry.equipment.registerSlot({name:'finger', display:'Finger', max:2});
+            """);
+        ctx.RegistrationPolicy.Resolve();
+        EsmTest.Load(runtime, "check-pack", $$"""
+            const slots = tapestry.equipment.getSlots('{{mob.Id}}');
+            if (slots.map(s => s.itemName).join(',') !== 'Gold,Silver') {
+                throw new Error('Unexpected equipment: ' + JSON.stringify(slots));
+            }
+            """);
+    }
+
+    [Fact]
     public void ExecuteScript_RegistersCommand()
     {
         var (runtime, ctx) = CreateRuntime();

@@ -638,6 +638,8 @@ declare module "@tapestry/engine" {
     sameArea(...args: any[]): any;
     searchTemplates(...args: any[]): any;
     sendMotd(...args: any[]): any;
+    /** Terminal-only visual supplement. Does not emit Response.Feedback. */
+    sendVisual(entityId: string, text: string): void;
     sendPrivate(...args: any[]): any;
     sendRoomDescription(...args: any[]): any;
     sendToAll(...args: any[]): any;

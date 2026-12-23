@@ -227,13 +227,14 @@ public class ContentLoadingModule : IGameModule
         var packs = _packLoader.LoadedPacks;
         if (packs.Count == 0) { return; }
 
-        var credits = string.Join(", ", packs.Select(p =>
+        var credits = string.Join("\r\n", packs.Select(p =>
         {
             var label = string.IsNullOrEmpty(p.DisplayName) ? p.Name : p.DisplayName;
-            return string.IsNullOrEmpty(p.Author) ? $"{label} v{p.Version}" : $"{label} v{p.Version} by {p.Author}";
+            var title = $"  {label} v{p.Version}";
+            return string.IsNullOrEmpty(p.Author) ? title : $"{title,-32} by {p.Author}";
         }));
 
-        var creditsLine = $"\r\n[ Packs: {credits} ]";
+        var creditsLine = $"\r\n[ Packs ]\r\n{credits}";
         _messaging.SetMotd(_messaging.GetMotd() + creditsLine);
 
         var currentColor = _messaging.GetMotdColor();

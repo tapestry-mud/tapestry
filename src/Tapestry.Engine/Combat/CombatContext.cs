@@ -36,4 +36,6 @@ public sealed class ValidationResult
     public required WindowOutcome Outcome { get; init; }
     public string? Quality { get; init; }
     public required string NarrationKey { get; init; }
+    // Optional per-resolution prose, never stored on the shared boss.
+    public string? Narration { get; init; }
 }

@@ -11,6 +11,9 @@ public static class ItemProperties
 
     public static void Register(PropertyRegistry registry)
     {
+        registry.RegisterEngineProperty(ItemProvenance.Property,
+            "Where this item instance came from and who first took it. Written by the engine only; see ItemProvenance.",
+            PropertyValueType.MapString, appliesTo: new[] { EntityTypes.Item, EntityTypes.Container });
         registry.RegisterEngineProperty(Rarity, "Item rarity tier", PropertyValueType.String, appliesTo: new[] { EntityTypes.Item });
         registry.RegisterEngineProperty(Essence, "Magical essence type", PropertyValueType.String, appliesTo: new[] { EntityTypes.Item });
         registry.RegisterEngineProperty(DistributedFrom, "Template id this distributed item instance was spawned from; used for replenish top-up counting", PropertyValueType.String, appliesTo: new[] { EntityTypes.Item }, settable: false);

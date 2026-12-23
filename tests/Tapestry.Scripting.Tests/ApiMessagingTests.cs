@@ -9,10 +9,74 @@ namespace Tapestry.Scripting.Tests;
 
 public class ApiMessagingTests
 {
-    private static ApiMessaging CreateMessaging(World world, SessionManager sessions)
+    private sealed class FeedbackSpy : IGmcpModuleAdapter
+    {
+        public List<string> Packages { get; } = new();
+        public void Send(Guid entityId, string package, object payload) => Packages.Add(package);
+        public bool SupportsPackage(Guid entityId, string package) => package == "Response";
+        public void Subscribe(string package, Action<Guid, object> callback) { }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void RoomDiagram_FollowsDescriptionWithoutMutingFeedback(bool brief)
+    {
+        var events = new EventBus();
+        var gmcp = new FeedbackSpy();
+        var (messaging, conn, player) = BriefFixture(events, gmcp);
+        var descriptions = new List<GameEvent>();
+        events.Subscribe("room.described", evt =>
+        {
+            descriptions.Add(evt);
+            messaging.SendVisual(evt.SourceEntityId!.Value, "[*]-[ ]");
+        });
+        messaging.SendRoomDescription(player.Id.ToString(), brief);
+        var evt = Assert.Single(descriptions);
+        Assert.Equal(player.Id, evt.SourceEntityId);
+        Assert.Equal("core:larder", evt.RoomId);
+        Assert.Equal(brief, evt.Data["brief"]);
+        messaging.Send(player.Id, "Next message");
+        Assert.Collection(conn.SentText,
+            line => Assert.Contains("Quiet Larder", line),
+            line => Assert.Contains("[*]-[ ]", line),
+            line => Assert.Contains("Next message", line));
+        Assert.Equal(new[] { "Response.Feedback", "Response.Feedback" }, gmcp.Packages);
+    }
+
+    private static ApiMessaging CreateMessaging(World world, SessionManager sessions,
+        EventBus? events = null, IGmcpModuleAdapter? gmcp = null)
     {
         var questMarkerService = new QuestMarkerService(new QuestStateRepository(), new QuestRegistry());
-        return new ApiMessaging(world, sessions, new NullGmcpModuleAdapter(), new CommandResponseContext(), new VisibilityFilter(), questMarkerService);
+        return new ApiMessaging(world, sessions, gmcp ?? new NullGmcpModuleAdapter(), new CommandResponseContext(), new VisibilityFilter(), questMarkerService, events);
+    }
+
+    [Fact]
+    public void AreaMessage_UsesLiveRoomAndAllowsLocalCuesToReplaceAmbientText()
+    {
+        var world = new World();
+        var sessions = new SessionManager();
+        var messaging = CreateMessaging(world, sessions);
+        FakeConnection Join(string id, string area)
+        {
+            var room = new Room(id, "Hall", "") { Area = area };
+            world.AddRoom(room);
+            var player = new Entity("player", id);
+            room.AddEntity(player);
+            var conn = new FakeConnection();
+            sessions.Add(new PlayerSession(conn, player) { Phase = LoginPhase.Playing });
+            return conn;
+        }
+        var bell = Join("school:bell", "shift");
+        var hall = Join("school:hall", "shift");
+        var stair = Join("school:stair", "SHIFT");
+        var privateHall = Join("school:private", "shift-hard");
+        messaging.SendToArea("shift", "You hear a bell.", new HashSet<string> { "school:bell" });
+        messaging.SendToArea("", "Nobody should hear this.");
+        bell.SentText.Should().BeEmpty();
+        privateHall.SentText.Should().BeEmpty();
+        hall.SentText.Should().ContainSingle().Which.Should().Contain("hear a bell");
+        stair.SentText.Should().ContainSingle().Which.Should().Contain("hear a bell");
     }
 
     [Fact]
@@ -76,11 +140,12 @@ public class ApiMessagingTests
 
     // --- SendRoomDescription brief flag (brief mode v1, tapestry#42 engine half) ---
 
-    private static (ApiMessaging Messaging, FakeConnection Conn, Entity Player) BriefFixture()
+    private static (ApiMessaging Messaging, FakeConnection Conn, Entity Player) BriefFixture(
+        EventBus? events = null, IGmcpModuleAdapter? gmcp = null)
     {
         var world = new World();
         var sessions = new SessionManager();
-        var messaging = CreateMessaging(world, sessions);
+        var messaging = CreateMessaging(world, sessions, events, gmcp);
 
         var room = new Room("core:larder", "Quiet Larder", "Flour dusts every surface like fresh snow.");
         room.SetExit(Direction.North, new Exit("core:cellar"));

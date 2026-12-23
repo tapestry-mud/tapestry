@@ -228,4 +228,32 @@ public class ClassesModuleTests
         EsmTest.Load(rt, "test-pack", $"tapestry.world.setClass('{entity.Id}', 'warrior');");
         Assert.Equal("warrior", entity.GetProperty<string>("class"));
     }
+
+    [Fact]
+    public void SetClass_TeachesThePath_ButKeepsASkillAlreadyPracticed()
+    {
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddTapestryEngine();
+        services.AddTapestryScripting();
+        var provider = services.BuildServiceProvider();
+        var rt = provider.GetRequiredService<JintRuntime>();
+        rt.Initialize();
+        var proficiency = provider.GetRequiredService<Tapestry.Engine.Abilities.ProficiencyManager>();
+        provider.GetRequiredService<ClassRegistry>().Register(new ClassDefinition
+        {
+            Id = "warrior",
+            Name = "Warrior",
+            Track = "combat",
+            Path = [new ClassPathEntry(1, "bash", null), new ClassPathEntry(1, "parry", null)],
+        });
+        var entity = new Entity("player", "Tester");
+        provider.GetRequiredService<World>().TrackEntity(entity);
+        proficiency.Learn(entity.Id, "bash", 72);
+
+        EsmTest.Load(rt, "test-pack", $"tapestry.classes.setClass('{entity.Id}', 'warrior');");
+
+        Assert.Equal(72, proficiency.GetProficiency(entity.Id, "bash"));
+        Assert.Equal(1, proficiency.GetProficiency(entity.Id, "parry"));
+    }
 }

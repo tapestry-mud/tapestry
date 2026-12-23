@@ -37,6 +37,8 @@ public class ResolveAutoAttacksPhase : ICombatPhase
                 continue;
             }
 
+            if (!EncounterRules.For(attacker).AutoAttacks || !EncounterRules.For(target).AutoAttacks) { continue; }
+
             if (context.SwellClockManager?.IsAutoAttackSuppressed(attacker.Id, target.Id) == true)
             {
                 continue;
@@ -95,7 +97,7 @@ public class ResolveAutoAttacksPhase : ICombatPhase
                         {
                             ["damage"] = damage,
                             ["damageType"] = damageType,
-                            ["weaponName"] = weapon?.GetProperty<string>(CombatProperties.CombatName) ?? "punch",
+                            ["weaponName"] = HitResolver.GetAttackName(attacker, weapon),
                             ["attackerName"] = attacker.Name,
                             ["targetName"] = target.Name,
                             ["isCritical"] = hitResult.IsCritical
@@ -130,7 +132,7 @@ public class ResolveAutoAttacksPhase : ICombatPhase
                         SourceEntityName = attacker.Name,
                         Data = new Dictionary<string, object?>
                         {
-                            ["weaponName"] = weapon?.GetProperty<string>(CombatProperties.CombatName) ?? "punch",
+                            ["weaponName"] = HitResolver.GetAttackName(attacker, weapon),
                             ["attackerName"] = attacker.Name,
                             ["targetName"] = target.Name,
                             ["isFumble"] = hitResult.IsFumble

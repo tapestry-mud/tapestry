@@ -58,6 +58,7 @@ public class ConfigurationModule : IGameModule
         // that ships its own opening room must claim this or every fresh player reads that
         // copy before anything else.
         _flowEngine.DefaultSpawnRoomId = _config.Game.SpawnRoom;
+        _flowEngine.LookOnCreation = _config.Game.LookOnCreation;
 
         _economyConfig.Configure(
             _config.Economy.ShopBuyMarkup,

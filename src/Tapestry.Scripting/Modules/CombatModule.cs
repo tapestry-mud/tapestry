@@ -16,6 +16,7 @@ namespace Tapestry.Scripting.Modules;
 public class CombatModule : IJintApiModule
 {
     private readonly CombatManager _combat;
+    private readonly SwellClockManager? _swell;
     private readonly World _world;
     private readonly EventBus _eventBus;
     private readonly GameLoop _gameLoop;
@@ -36,9 +37,11 @@ public class CombatModule : IJintApiModule
         WindowValidatorRegistry windowValidators,
         MobInvocationBudget invocationBudget,
         ServerConfig config,
-        VitalsService vitalsService)
+        VitalsService vitalsService,
+        SwellClockManager? swell = null)
     {
         _combat = combat;
+        _swell = swell;
         _world = world;
         _eventBus = eventBus;
         _gameLoop = gameLoop;
@@ -56,6 +59,9 @@ public class CombatModule : IJintApiModule
     {
         return new
         {
+            tryExtendWindow = new Func<string, int, bool>((id, ticks) =>
+                Guid.TryParse(id, out var bossId) && _swell?.TryExtendWindow(bossId, ticks) == true),
+
             engage = new Func<string, string, string>((attackerIdStr, targetIdStr) =>
             {
                 if (!Guid.TryParse(attackerIdStr, out var attackerId) ||
@@ -77,7 +83,13 @@ public class CombatModule : IJintApiModule
                     return "no_kill";
                 }
 
-                if (attacker.LocationRoomId != null)
+                var rules = EncounterRules.For(target);
+                if (rules.OneAtATime && !_combat.CanStartExclusive(attacker, target))
+                {
+                    return "trainer-busy";
+                }
+
+                if (rules.ObeysSafeRooms && attacker.LocationRoomId != null)
                 {
                     var room = _world.GetRoom(attacker.LocationRoomId);
                     if (room != null && room.HasTag("safe"))
@@ -323,7 +335,13 @@ public class CombatModule : IJintApiModule
         var qualityJs = obj.Get("quality");
         var quality = qualityJs.Type == Types.String ? qualityJs.ToString() : null;
 
-        return new ValidationResult { Outcome = outcome, Quality = quality, NarrationKey = key };
+        var text = obj.Get("narration");
+        return new ValidationResult
+        {
+            Outcome = outcome, Quality = quality, NarrationKey = key,
+            Narration = text.Type == Types.String && !string.IsNullOrWhiteSpace(text.ToString())
+                ? text.ToString() : null
+        };
     }
 
     private record DamageVerbEntry(int MinDamage, string Verb, string LeftDecor, string RightDecor, string Theme);

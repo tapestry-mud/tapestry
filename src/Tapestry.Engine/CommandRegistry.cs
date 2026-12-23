@@ -24,6 +24,12 @@ public class CommandRegistration
 
     /// <summary>Which combat clock this command obeys. Default Free (immediate, unchanged).</summary>
     public Pace Pace { get; init; } = Pace.Free;
+
+    /// <summary>
+    /// The command says when it worked: its handler returns true, and the engine then
+    /// publishes command.succeeded. Only such a command can be watched by an interaction.
+    /// </summary>
+    public bool ReportsSuccess { get; init; }
 }
 
 public class CommandRegistry
@@ -48,7 +54,8 @@ public class CommandRegistry
         string[]? roles = null,
         Dictionary<string, ArgDefinition>? argDefinitions = null,
         GmcpConfig? gmcp = null,
-        Pace pace = Pace.Free)
+        Pace pace = Pace.Free,
+        bool reportsSuccess = false)
     {
         _gate?.AssertCommitScope("command", keyword);
         {
@@ -65,7 +72,8 @@ public class CommandRegistry
                 Roles = roles ?? ["player"],
                 ArgDefinitions = argDefinitions,
                 Gmcp = gmcp,
-                Pace = pace
+                Pace = pace,
+                ReportsSuccess = reportsSuccess
             };
 
             AddToMap(keyword, registration);

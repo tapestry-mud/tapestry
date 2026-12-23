@@ -24,6 +24,7 @@ using Tapestry.Engine.Distribution;
 using Tapestry.Engine.Ui;
 using Tapestry.Engine.Help;
 using Tapestry.Engine.Quests;
+using Tapestry.Engine.Rules;
 using Tapestry.Engine.Watch;
 using Tapestry.Data;
 
@@ -59,7 +60,25 @@ public static class ServiceCollectionExtensions
             sp.GetRequiredService<SessionManager>(),
             sp.GetRequiredService<World>(),
             sp.GetRequiredService<BadInputTracker>(),
-            sp.GetRequiredService<SwellClockManager>()));
+            sp.GetRequiredService<SwellClockManager>(),
+            sp.GetRequiredService<Interactions.InteractionService>()));
+        // Interactions: things a player can do in one place. Not commands, and never in the
+        // command registry. The router asks this layer first.
+        services.AddSingleton<Interactions.InteractionRegistry>(sp => new Interactions.InteractionRegistry(
+            sp.GetService<Tapestry.Engine.Registration.RegistrationGate>()));
+        services.AddSingleton<Interactions.InteractionService>(sp =>
+        {
+            var swell = sp.GetRequiredService<SwellClockManager>();
+            var combat = sp.GetRequiredService<CombatManager>();
+            return new Interactions.InteractionService(
+                sp.GetRequiredService<Interactions.InteractionRegistry>(),
+                sp.GetRequiredService<World>(),
+                sp.GetRequiredService<EventBus>(),
+                sp.GetRequiredService<Rules.IRuleMessenger>(),
+                sp.GetRequiredService<VisibilityFilter>(),
+                swell.IsActorInActiveSwell,
+                combat.IsInCombat);
+        });
         services.AddSingleton<SessionManager>();
         // Runtime-only (resets on reboot, ROM behavior) -- see WizlockState docs.
         services.AddSingleton<Login.WizlockState>();
@@ -221,6 +240,33 @@ public static class ServiceCollectionExtensions
         services.TryAddSingleton<IQuestProficiencyService, NullQuestProficiencyService>();
         services.TryAddSingleton<IQuestItemRegistry, NullQuestItemRegistry>();
         services.TryAddSingleton<IQuestInventoryService, NullQuestInventoryService>();
+        // Checks and effects: the shared vocabulary quests are written in.
+        services.TryAddSingleton<RuleConfig>();
+        services.TryAddSingleton<IItemGranter, ItemGranter>();
+        services.TryAddSingleton<IRuleMessenger, SessionRuleMessenger>();
+        // The scripting layer replaces this fallback with the real class assigner.
+        services.TryAddSingleton<IClassAssigner, PropertyClassAssigner>();
+        services.AddSingleton(sp =>
+        {
+            var registry = new RuleRegistry();
+            BuiltinRules.Register(registry, new RuleServices
+            {
+                Progression = sp.GetRequiredService<IQuestProgressionService>(),
+                Currency = sp.GetRequiredService<IQuestCurrencyService>(),
+                Proficiency = sp.GetRequiredService<IQuestProficiencyService>(),
+                Items = sp.GetRequiredService<IItemGranter>(),
+                Classes = sp.GetRequiredService<IClassAssigner>(),
+                Messenger = sp.GetRequiredService<IRuleMessenger>(),
+                Config = sp.GetRequiredService<RuleConfig>(),
+            });
+            return registry;
+        });
+        services.AddSingleton<RuleEngine>();
+
+        services.AddSingleton<QuestChoiceRegistry>();
+        services.AddSingleton<QuestLineRegistry>();
+        services.AddSingleton<QuestBootProblems>();
+        services.AddSingleton<QuestFileLoader>();
         services.AddSingleton<QuestRewardDispatcher>();
         services.AddSingleton<IQuestRewardDispatcher>(sp => sp.GetRequiredService<QuestRewardDispatcher>());
 
@@ -235,6 +281,9 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<QuestMarkerService>();
         services.AddSingleton<QuestService>();
         services.AddSingleton<QuestObjectiveWatcher>();
+        services.AddSingleton<QuestInteractions>();
+        services.TryAddSingleton<IQuestReferenceCatalog, EngineQuestReferenceCatalog>();
+        services.AddSingleton<QuestValidator>();
 
         // Help -- resolver wraps World.GetEntity(id).Roles so role-gated help
         // (builder/admin) is visible to entities that actually hold those roles.

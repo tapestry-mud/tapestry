@@ -57,6 +57,14 @@ public class CombatManager
         }
     }
 
+    /// <summary>
+    /// A one-at-a-time encounter takes a player who is not fighting, against a mob that is free.
+    /// </summary>
+    public bool CanStartExclusive(Entity attacker, Entity target) =>
+        attacker.Type == EntityTypes.Player
+        && attacker.LocationRoomId != null && attacker.LocationRoomId == target.LocationRoomId
+        && !IsInCombat(attacker.Id) && !IsInCombat(target.Id);
+
     public bool Engage(Entity attacker, Entity target, long currentTick = 0)
     {
         if (target.HasTag("no_kill"))
@@ -64,7 +72,19 @@ public class CombatManager
             return false;
         }
 
-        if (attacker.LocationRoomId != null)
+        // A mob with encounter rules of its own is never the one who starts the fight.
+        if (EncounterRules.For(attacker).OneAtATime)
+        {
+            return false;
+        }
+
+        var rules = EncounterRules.For(target);
+        if (rules.OneAtATime && !CanStartExclusive(attacker, target))
+        {
+            return false;
+        }
+
+        if (rules.ObeysSafeRooms && attacker.LocationRoomId != null)
         {
             var room = _world.GetRoom(attacker.LocationRoomId);
             if (room != null && room.HasTag("safe"))

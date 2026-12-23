@@ -268,4 +268,47 @@ public class DistributionServiceTests
         Assert.Equal(3, countR1);
         Assert.Equal(3, countR2);
     }
+
+    [Fact]
+    public void AnItemPlacedOnAMobAtSpawn_RemembersThatMob()
+    {
+        Setup();
+        _items.Register(new ItemTemplate
+        {
+            Id = "test:copper-chunk", Name = "copper chunk", Type = "item",
+            SpawnOn = new List<SpawnOnEntry> { new(new SelectorSpec(Tag: "cave-dweller"), Chance: 1.0, Count: 1) }
+        });
+        _svc.Initialize(_items.AllTemplates);
+        _world.AddRoom(new Room("r1", "Cave", "."));
+        var bat = new MobTemplate { Id = "test:bat", Name = "Bat", Type = "npc" };
+        bat.Tags.Add("cave-dweller");
+        _spawner.RegisterTemplate(bat);
+
+        var mob = _spawner.SpawnMob("test:bat", "r1")!;
+
+        var record = ItemProvenance.Read(mob.Contents.Single());
+        Assert.Equal(ItemProvenance.Mob, record.SourceKind);
+        Assert.Equal("test:bat", record.SourceId);
+        Assert.Equal(mob.Id, record.SourceInstance);
+    }
+
+    [Fact]
+    public void AnItemSeededInARoom_RemembersTheRoom()
+    {
+        Setup();
+        _items.Register(new ItemTemplate
+        {
+            Id = "test:wood-chunk", Name = "wood chunk", Type = "item",
+            SpawnOn = new List<SpawnOnEntry> { new(new SelectorSpec(Tag: "forest-room"), Chance: 1.0, Count: 1) }
+        });
+        _svc.Initialize(_items.AllTemplates);
+        var room = new Room("r1", "Forest", "."); room.Area = "test-area"; room.AddTag("forest-room");
+        _world.AddRoom(room);
+
+        _svc.SeedAllRooms();
+
+        var record = ItemProvenance.Read(room.Entities.Single());
+        Assert.Equal(ItemProvenance.World, record.SourceKind);
+        Assert.Equal("r1", record.SourceId);
+    }
 }

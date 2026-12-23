@@ -44,6 +44,10 @@ public class PackLoader : IPackManifestProvider
     private readonly RegistrationPolicy _registrationPolicy;
     private readonly RegistrationGate? _registrationGate;
     private readonly OracleTableRegistry _oracleRegistry;
+    private readonly QuestFileLoader _questFiles;
+    private readonly QuestBootProblems _questProblems;
+    private readonly QuestInteractions? _questInteractions;
+    private readonly Tapestry.Engine.Interactions.InteractionRegistry? _interactionRegistry;
     private readonly List<(string RoomId, string ItemId)> _pendingFixtures = new();
     private readonly Dictionary<string, string> _registeredEntityFiles = new();
 
@@ -66,8 +70,16 @@ public class PackLoader : IPackManifestProvider
                      LoadedPackNamespaces loadedNamespaces,
                      RegistrationPolicy registrationPolicy,
                      OracleTableRegistry oracleRegistry,
-                     RegistrationGate? registrationGate = null)
+                     RegistrationGate? registrationGate = null,
+                     QuestFileLoader? questFiles = null,
+                     QuestBootProblems? questProblems = null,
+                     QuestInteractions? questInteractions = null,
+                     Tapestry.Engine.Interactions.InteractionRegistry? interactionRegistry = null)
     {
+        _questProblems = questProblems ?? new QuestBootProblems();
+        _questFiles = questFiles ?? new QuestFileLoader(questRegistry, new QuestChoiceRegistry(), new QuestLineRegistry(), _questProblems);
+        _questInteractions = questInteractions;
+        _interactionRegistry = interactionRegistry;
         _registrationGate = registrationGate;
         _world = world;
         _slotRegistry = slotRegistry;
@@ -184,6 +196,10 @@ public class PackLoader : IPackManifestProvider
         var packNamespace = PackNamespace(manifest.Name);
         _packContext.CurrentPackDir = packDirectory;
         _packContext.CurrentPackNamespace = packNamespace;
+        if (manifest.Validation == "lenient")
+        {
+            _packContext.LenientPacks.Add(packNamespace);
+        }
 
         if (!string.IsNullOrEmpty(manifest.Content.WeatherZones))
         {
@@ -250,26 +266,68 @@ public class PackLoader : IPackManifestProvider
 
         if (!string.IsNullOrEmpty(manifest.Content.Quests))
         {
-            LoadQuests(packDirectory, manifest.Content.Quests);
+            LoadQuests(packDirectory, manifest.Content.Quests, manifest);
         }
     }
 
-    private void LoadQuests(string packDir, string glob)
+    // A quest folder may hold the items, mobs, and rooms that exist only for that quest.
+    // Those load through their own globs, so the quest glob steps around them.
+    private static readonly string[] QuestFolderContent = ["**/items/**", "**/mobs/**", "**/rooms/**"];
+
+    private void LoadQuests(string packDir, string glob, PackManifest manifest)
     {
-        foreach (var file in MatchFiles(packDir, glob))
+        var packNamespace = PackNamespace(manifest.Name);
+        var pack = new QuestPackInfo(packDir, manifest.Name, packNamespace, manifest.Validation == "lenient");
+
+        foreach (var file in MatchFiles(packDir, glob, QuestFolderContent))
         {
+            var relative = Path.GetRelativePath(packDir, file).Replace('\\', '/');
+            var before = _questProblems.All.Count;
+            QuestDefinition? quest = null;
             try
             {
-                var yaml = File.ReadAllText(file);
-                var quest = YamlContentLoader.LoadQuest(yaml);
-                quest.PackDirectory = packDir;
-                _questRegistry.Register(quest);
-                _logger.LogDebug("  Quest: {Id}", quest.Id);
+                quest = _questFiles.LoadFile(relative, File.ReadAllText(file), pack);
             }
-            catch (Exception ex)
+            catch (IOException ex)
             {
-                _logger.LogWarning(ex, "Failed to load quest file: {File}", file);
+                _questProblems.Add(pack.Name, pack.Lenient, relative, "could not be read: " + ex.Message);
             }
+
+            // Problems stop a strict pack's boot later, in QuestValidator, with all of them listed.
+            foreach (var problem in _questProblems.All.Skip(before))
+            {
+                _logger.LogWarning("Quest file {File}: {Problem}", problem.File, problem.Message);
+            }
+
+            if (quest != null)
+            {
+                _logger.LogDebug("  Quest: {Id}", quest.Id);
+                RecordQuestInteractions(quest, packNamespace, relative);
+            }
+        }
+    }
+
+    // What a quest lets a player do in a place ("rub stone" at the graves) goes to the
+    // interaction layer, through the seal like any other kind. It never becomes a command,
+    // so the word stays free for every other pack and for the command list.
+    private void RecordQuestInteractions(QuestDefinition quest, string packNamespace, string sourceFile)
+    {
+        if (_questInteractions == null || _interactionRegistry == null)
+        {
+            return;
+        }
+
+        var registry = _interactionRegistry;
+        foreach (var interaction in _questInteractions.InteractionsOf(quest))
+        {
+            _registrationPolicy.Record(new RegistrationCandidate(
+                Kind: "interaction",
+                Name: interaction.Name,
+                Owner: packNamespace,
+                IsOverride: false,
+                Commit: () => registry.Register(interaction),
+                SourceFile: sourceFile,
+                Line: 0));
         }
     }
 
@@ -399,6 +457,7 @@ public class PackLoader : IPackManifestProvider
                 _logger.LogWarning("Fixture room not found: {RoomId}", roomId);
                 continue;
             }
+            ItemProvenance.StampSource(entity, ItemProvenance.World, roomId);
             room.AddEntity(entity);
             _world.TrackEntity(entity);
             _logger.LogDebug("  Fixture placed: {Item} in {Room}", itemId, roomId);
@@ -636,10 +695,14 @@ public class PackLoader : IPackManifestProvider
         }
     }
 
-    private static IEnumerable<string> MatchFiles(string baseDir, string glob)
+    private static IEnumerable<string> MatchFiles(string baseDir, string glob, IEnumerable<string>? exclude = null)
     {
         var matcher = new Matcher();
         matcher.AddInclude(glob);
+        foreach (var pattern in exclude ?? [])
+        {
+            matcher.AddExclude(pattern);
+        }
         var result = matcher.GetResultsInFullPath(baseDir);
         return result.OrderBy(f => f);
     }

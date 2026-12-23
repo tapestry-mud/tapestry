@@ -117,6 +117,25 @@ public class ShopServiceTests
     }
 
     [Fact]
+    public void OfferAndSale_UseKeywordsAndRejectAmbiguousOrStaleSelections()
+    {
+        Setup();
+        var player = CreatePlayer();
+        var npc = CreateShopkeeper();
+        var sword = _itemRegistry.CreateItem("core:short-sword")!;
+        sword.AddKeyword("blade");
+        player.AddToContents(sword);
+        Assert.Equal(25, _shop.Value(player, npc, "blade").Price);
+        Assert.Equal(25, _shop.Value(player, npc, "sword").Price);
+        var other = _itemRegistry.CreateItem("core:short-sword")!;
+        player.AddToContents(other);
+        Assert.Equal(ShopReason.AmbiguousItem, _shop.Sell(player, npc, "sword").Reason);
+        Assert.Equal(ShopReason.Ok, _shop.Sell(player, npc, other.Id.ToString()).Reason);
+        Assert.Equal(ShopReason.ItemNotInInventory, _shop.Sell(player, npc, other.Id.ToString()).Reason);
+        Assert.Same(sword, Assert.Single(player.Contents));
+    }
+
+    [Fact]
     public void Sell_RejectsNoSellItem()
     {
         Setup();
@@ -145,5 +164,21 @@ public class ShopServiceTests
 
         var result = _shop.Sell(player, npc, "pebble");
         Assert.Equal(ShopReason.ItemValueZero, result.Reason);
+    }
+
+    [Fact]
+    public void ABoughtItem_RemembersTheShopkeeper()
+    {
+        Setup();
+        var player = CreatePlayer(startGold: 500);
+        var npc = CreateShopkeeper();
+        npc.SetProperty(CommonProperties.TemplateId, "core:vendor");
+
+        var result = _shop.Buy(player, npc, "short-sword");
+
+        Assert.Equal(ShopReason.Ok, result.Reason);
+        var record = ItemProvenance.Read(player.Contents.Single());
+        Assert.Equal(ItemProvenance.Shop, record.SourceKind);
+        Assert.Equal("core:vendor", record.SourceId);
     }
 }

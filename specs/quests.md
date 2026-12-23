@@ -1,6 +1,6 @@
 ---
 capability: quests
-last-updated: 2026-06-12
+last-updated: 2026-12-22
 ---
 
 # Quests
@@ -277,9 +277,90 @@ character save layout (see persistence.md).
   under the registration-policy seal. A duplicate without `override: true`
   is a boot error on strict packs. (QuestModule.cs:202)
 
-- `quests.registerObjectiveType(type, handler)` -- currently a no-op
-  placeholder; full wiring is not yet implemented.
-  (QuestModule.cs:196-200)
+- `quests.getStatus(entityId, questId)` -- returns `unknown`, `locked`,
+  `open`, `active`, `done` or `closed`. (QuestModule.cs:208)
+
+- `quests.getChoice(entityId, choiceId)` -- returns every option of a
+  pick-one choice as `{ id, name, giver, say, status }`. (QuestModule.cs:215)
+
+- `quests.registerCheck(name, handler, options?)` and
+  `quests.registerEffect(name, handler, options?)` -- add a word quest files
+  can use in `if:` blocks, or in `on_accept`, `do:` and rewards. The handler
+  receives the entity id, the YAML argument and the pack namespace. A
+  duplicate name without `override: true` throws. (QuestModule.cs:237,
+  QuestModule.cs:260)
+
+- `quests.registerObjectiveType` was removed on 2026-12-22. It never did
+  anything. New objective kinds are `check` objectives over a registered
+  check.
+
+### Quest Line Extensions (2026-12-22, not yet folded into this spec)
+
+The sections above describe the quest system before the quest-line work on
+the `feat/quest-line` branch. That work added, in summary:
+
+- Quest files are parsed strictly and may be `kind: quest`, `kind: choice`
+  or `kind: line`. Ids inside a quest file are relative to the pack.
+  (src/Tapestry.Engine/Quests/QuestFileLoader.cs)
+- A shared vocabulary of checks and effects.
+  (src/Tapestry.Engine/Rules/BuiltinRules.cs)
+- Offers by spoken word or by entering a room, `on_accept` grants, pick-one
+  choices, and main-line chapters offered in order.
+  (src/Tapestry.Engine/Quests/QuestInteractions.cs,
+  src/Tapestry.Engine/Quests/QuestService.cs)
+- Objective types `respond`, `act`, `check`, `use` and `drill`.
+  (src/Tapestry.Engine/Quests/QuestObjectiveWatcher.cs)
+- A boot validator that lists every broken reference and stops a strict
+  pack from booting. (src/Tapestry.Engine/Quests/QuestValidator.cs)
+- Kill credit. A `kill` objective takes `credit: shared` (the default) or
+  `credit: personal`. The engine announces a kill twice: `combat.kill`
+  first, `mob.killed` last. In between, the pack that owns combat publishes
+  `combat.kill.credit` with `playerId`, `victimId` and `templateId`, once
+  per player who took part, before it pays experience. Shared objectives
+  advance for every player named. Personal ones advance only for the
+  killer. A pack's word is final for that kill. A credit that carries no
+  `playerId` is the pack saying its rules left nobody eligible, and then
+  nobody is credited. If no pack speaks at all, the killer alone is
+  credited. A credit counts only between the two announcements: one sent
+  for a mob the engine has not announced as killed is ignored. The engine
+  holds no group rule.
+  (src/Tapestry.Engine/Quests/QuestService.cs,
+  src/Tapestry.Engine/Quests/QuestObjectiveWatcher.cs)
+- Item provenance. Each item instance carries one saved `provenance`
+  property: `source_kind` (`mob`, `shop`, `grant`, `world`, `script`),
+  `source_id`, `source_instance` (the one mob it entered the world on),
+  `first_looter` (character id) and `first_looted_at` (UTC). Engine code
+  stamps it wherever an instance is created and when a player first picks
+  the item up or takes it from a container. It follows the instance through
+  trades, drops, containers and the save file.
+  (src/Tapestry.Engine/Items/ItemProvenance.cs,
+  src/Tapestry.Engine/Inventory/InventoryManager.cs)
+- Objective type `loot`, with `target` (an item) and optional `from` (a
+  mob). It advances on `entity.item.looted`, which the inventory publishes
+  once in an item's life: the first player to take it out of the container
+  it went into straight from the mob it entered the world on. It is
+  published before `entity.item.picked_up` for the same take, so a stage
+  that the pickup opens cannot count that take as a loot. `collect`
+  counts what is held, so an item can be handed over. `loot` cannot be
+  repeated by trading, dropping, or putting the item back.
+  (src/Tapestry.Engine/Quests/QuestObjectiveWatcher.cs)
+- Quest words are interactions, not commands (2026-12-23, branch
+  `feat/contextual-interactions`; see command-dispatch.md). An `act`
+  objective names exactly one of `room`, `npc` or `item`, and either a
+  `verb` or a `command`. A `command` is an existing one that counts when it
+  succeeds on that thing. An offer may be made by `verb` or `command`, done
+  to `offer.item` or else to the giver. Both take `pace` (`free`, `battle`,
+  `calm`) and `hint` (`active`, `never`). `feedback` lines (`before`,
+  `blocked`, `after`) are what the act says when it would do nothing. The
+  loader records each one through the seal as kind `interaction`; no quest
+  word is registered as a command. Each is listed with its quest's id and
+  name and a role: `offer`, `objective`, or `recovery`. An act is a recovery
+  when it is complete, its stage is still current, it has an `if`, and that
+  `if` passes again: what it gave was lost. A complete act with no `if` is a
+  plain repeat and is not listed.
+  (src/Tapestry.Engine/Quests/QuestInteractions.cs,
+  src/Tapestry.Scripting/PackLoader.cs,
+  src/Tapestry.Engine/Quests/QuestValidator.cs)
 
 ---
 
