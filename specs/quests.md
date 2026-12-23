@@ -1,6 +1,6 @@
 ---
 capability: quests
-last-updated: 2026-06-12
+last-updated: 2026-12-22
 ---
 
 # Quests
@@ -277,9 +277,41 @@ character save layout (see persistence.md).
   under the registration-policy seal. A duplicate without `override: true`
   is a boot error on strict packs. (QuestModule.cs:202)
 
-- `quests.registerObjectiveType(type, handler)` -- currently a no-op
-  placeholder; full wiring is not yet implemented.
-  (QuestModule.cs:196-200)
+- `quests.getStatus(entityId, questId)` -- returns `unknown`, `locked`,
+  `open`, `active`, `done` or `closed`. (QuestModule.cs:208)
+
+- `quests.getChoice(entityId, choiceId)` -- returns every option of a
+  pick-one choice as `{ id, name, giver, say, status }`. (QuestModule.cs:215)
+
+- `quests.registerCheck(name, handler, options?)` and
+  `quests.registerEffect(name, handler, options?)` -- add a word quest files
+  can use in `if:` blocks, or in `on_accept`, `do:` and rewards. The handler
+  receives the entity id, the YAML argument and the pack namespace. A
+  duplicate name without `override: true` throws. (QuestModule.cs:237,
+  QuestModule.cs:260)
+
+- `quests.registerObjectiveType` was removed on 2026-12-22. It never did
+  anything. New objective kinds are `check` objectives over a registered
+  check.
+
+### Quest Line Extensions (2026-12-22, not yet folded into this spec)
+
+The sections above describe the quest system before the quest-line work on
+the `feat/quest-line` branch. That work added, in summary:
+
+- Quest files are parsed strictly and may be `kind: quest`, `kind: choice`
+  or `kind: line`. Ids inside a quest file are relative to the pack.
+  (src/Tapestry.Engine/Quests/QuestFileLoader.cs)
+- A shared vocabulary of checks and effects.
+  (src/Tapestry.Engine/Rules/BuiltinRules.cs)
+- Offers by spoken word or by entering a room, `on_accept` grants, pick-one
+  choices, and main-line chapters offered in order.
+  (src/Tapestry.Engine/Quests/QuestInteractions.cs,
+  src/Tapestry.Engine/Quests/QuestService.cs)
+- Objective types `respond`, `act`, `check`, `use` and `drill`.
+  (src/Tapestry.Engine/Quests/QuestObjectiveWatcher.cs)
+- A boot validator that lists every broken reference and stops a strict
+  pack from booting. (src/Tapestry.Engine/Quests/QuestValidator.cs)
 
 ---
 
