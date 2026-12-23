@@ -145,10 +145,15 @@ public class QuestInteractions
     }
 
     /// <summary>The command behind every act verb. Says so when there is nothing here to do it to.</summary>
-    public void RunVerbCommand(Guid entityId, string rawInput)
+    /// <summary>
+    /// The handler behind a quest verb command. It takes the command word and its arguments
+    /// as the router split them, so a verb typed inside a chain ("n;rub stone") still matches.
+    /// </summary>
+    public void RunVerbCommand(Guid entityId, string command, IReadOnlyList<string> arguments)
     {
         var player = _world.GetEntity(entityId);
-        if (player != null && !HandleVerb(player, rawInput))
+        var typed = string.Join(" ", arguments.Prepend(command));
+        if (player != null && !HandleVerb(player, typed))
         {
             _messenger.Tell(entityId, NothingHappens);
         }

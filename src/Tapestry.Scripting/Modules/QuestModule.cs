@@ -118,6 +118,7 @@ public class QuestModule : IJintApiModule
                             questId = a.QuestId,
                             name = def?.Name ?? a.QuestId,
                             type = def?.Type ?? "side",
+                            chapter = _questService.IsChapter(a.QuestId),
                             stageIndex = a.StageIndex,
                             stageCount = def?.Stages.Count ?? 0,
                             stageDescription = stage?.Description,

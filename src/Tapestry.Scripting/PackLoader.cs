@@ -330,7 +330,7 @@ public class PackLoader : IPackManifestProvider
                 IsOverride: false,
                 Commit: () => commands.Register(
                     word,
-                    actor => interactions.RunVerbCommand(actor.EntityId, actor.RawInput),
+                    actor => interactions.RunVerbCommand(actor.EntityId, word, actor.RawArgs),
                     packName: packNamespace,
                     sourceFile: sourceFile),
                 SourceFile: sourceFile,

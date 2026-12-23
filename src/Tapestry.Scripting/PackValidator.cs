@@ -1,4 +1,5 @@
 using Microsoft.Extensions.Logging;
+using Tapestry.Engine.Combat;
 using Tapestry.Engine;
 using Tapestry.Engine.Abilities;
 using Tapestry.Engine.Economy;
@@ -109,6 +110,17 @@ public class PackValidator
                         ShopProperties.ShopTag);
                     count++;
                 }
+            }
+
+            // A misspelled preset would quietly be a normal fight: a "harmless" training
+            // partner that hits back and can kill. That is never worth booting into.
+            if (template.Properties.TryGetValue(EncounterRules.Property, out var encounterValue)
+                && encounterValue?.ToString() is { Length: > 0 } encounter
+                && !EncounterRules.IsPreset(encounter))
+            {
+                throw new InvalidOperationException(
+                    $"Mob '{template.Id}' names encounter '{encounter}', which is not an encounter preset. " +
+                    $"Known presets: {string.Join(", ", EncounterRules.PresetNames)}.");
             }
 
             var battleCommands = template.BattleCommands;

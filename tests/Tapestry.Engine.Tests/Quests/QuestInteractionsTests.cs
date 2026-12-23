@@ -310,4 +310,27 @@ public class QuestInteractionsTests
         _bench.Service.IsActive(Player.Id, quest.Id).Should().BeFalse();
         _bench.Heard.Should().Contain("quest log is full");
     }
+
+    [Fact]
+    public void AVerbCommand_ReadsItsOwnWordAndArguments_AndSaysSoWhenNothingHappens()
+    {
+        // In "n;rub stone" the router hands each command its own word and arguments.
+        // The whole typed line is not the verb.
+        _bench.Add(new QuestDefinition
+        {
+            Id = "village:letter",
+            Name = "Letter",
+            Stages = [QuestBench.Stage("errand",
+                new QuestObjective { Id = "rubbing", Type = "act", Verb = "rub stone", Room = "village:mill", Do = [QuestBench.Block("tell", "Charcoal takes the old letters.")] },
+                QuestBench.Milestone("home"))],
+        });
+        _bench.Service.AcceptQuest(Player, "village:letter");
+
+        _interactions.RunVerbCommand(Player.Id, "rub", ["stone"]);
+        _bench.Heard.Should().Contain(QuestInteractions.NothingHappens, "the stone is at the mill");
+
+        _mill.AddEntity(Player);
+        _interactions.RunVerbCommand(Player.Id, "rub", ["stone"]);
+        _bench.Heard.Should().Contain("Charcoal takes the old letters.");
+    }
 }

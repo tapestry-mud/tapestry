@@ -537,6 +537,9 @@ public class QuestService
     public QuestState? GetState(Guid playerId) => _stateRepo.Get(playerId);
 
     /// <summary>A chapter of a line cannot be dropped, whatever its file says.</summary>
+    /// <summary>True when the quest is a chapter of a quest line.</summary>
+    public bool IsChapter(string questId) => _lines?.IsChapter(questId) == true;
+
     /// <summary>
     /// A chapter of a line cannot be dropped, and neither can an option of a choice: dropping
     /// one would reopen the others, and a player could collect every option's grants.

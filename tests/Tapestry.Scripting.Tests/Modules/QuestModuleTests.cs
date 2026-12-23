@@ -282,4 +282,22 @@ public class QuestModuleTests
 
         result.Should().Be(false);
     }
+
+    [Fact]
+    public void GetState_SaysWhichQuestIsAChapterOfALine()
+    {
+        var (rt, world, registry, provider) = BuildRuntimeFull();
+        registry.RegisterForTest(MakeQuest("test-chapter"));
+        registry.RegisterForTest(MakeQuest("test-errand"));
+        provider.GetRequiredService<QuestLineRegistry>().Register(new QuestLine { Id = "test-main", Chapters = ["test-chapter"] });
+        var player = new Entity("player", "Asker");
+        world.TrackEntity(player);
+        EsmTest.Eval(rt, $"tapestry.quests.offer('{player.Id}', 'test-chapter')");
+        EsmTest.Eval(rt, $"tapestry.quests.offer('{player.Id}', 'test-errand')");
+
+        var chapters = EsmTest.Eval(rt,
+            $"tapestry.quests.getState('{player.Id}').active.filter(q => q.chapter).map(q => q.questId).join(',')");
+
+        chapters.Should().Be("test-chapter");
+    }
 }
