@@ -203,7 +203,9 @@ Notes on two commonly misspelled names:
   `verb` and `command`, and exactly one of `room`, `npc` and `item`. `when(actor, target)`
   returns `true` (it applies), a string (it does not, and this is why) or anything else
   (it does not). `hint` is `active` or `never`; `pace` is `free`, `battle` or `calm`.
-  `tapestry.interactions.listFor(entityId)` returns `[{ command, on, kind }]`.
+  `tapestry.interactions.listFor(entityId)` returns `[{ command, on, kind, questId,
+  questRole, questName }]`. The three quest fields are null unless a quest declared the
+  interaction; `questRole` is `offer`, `objective` or `recovery`.
   (src/Tapestry.Scripting/Modules/InteractionsModule.cs)
 
 ### authoring.recommend -- headless LLM binding

@@ -47,6 +47,12 @@ public enum TriggerReadiness
 
     /// <summary>Current and passing, but already done once. Firing it repeats its effects.</summary>
     ReadyAgain,
+
+    /// <summary>
+    /// Already done once, and its own condition passes again: what it gave has been lost, and
+    /// firing it gives that back. An objective with no condition is never this.
+    /// </summary>
+    ReadyToRecover,
 }
 
 public enum TriggerOutcome
@@ -297,7 +303,11 @@ public class QuestService
             return TriggerReadiness.Blocked;
         }
         var done = active!.Objectives.FirstOrDefault(o => o.ObjectiveId == objectiveId)?.Complete == true;
-        return done ? TriggerReadiness.ReadyAgain : TriggerReadiness.Ready;
+        if (!done)
+        {
+            return TriggerReadiness.Ready;
+        }
+        return objective.If is { Count: > 0 } ? TriggerReadiness.ReadyToRecover : TriggerReadiness.ReadyAgain;
     }
 
     /// <summary>

@@ -25,7 +25,7 @@ public enum InteractionPace
 /// Whether an interaction would do something for a player right now, and if not, what it has
 /// to say about that.
 /// </summary>
-public readonly record struct InteractionCheck(bool Applies, string? Explain, bool Repeat = false)
+public readonly record struct InteractionCheck(bool Applies, string? Explain, bool Repeat = false, bool Recovery = false)
 {
     /// <summary>It would run.</summary>
     public static readonly InteractionCheck Live = new(true, null);
@@ -35,6 +35,15 @@ public readonly record struct InteractionCheck(bool Applies, string? Explain, bo
     /// and it is not listed.
     /// </summary>
     public static readonly InteractionCheck Again = new(true, null, true);
+
+    /// <summary>
+    /// It was done before, and doing it again would give back something the player has lost.
+    /// Anything never done still goes first, but this one is listed, so the way back is not a secret.
+    /// </summary>
+    public static readonly InteractionCheck Recover = new(true, null, true, true);
+
+    /// <summary>Worth telling the player about: it would run, and not only to repeat itself.</summary>
+    public bool Useful => Applies && (!Repeat || Recovery);
 
     /// <summary>It would not, and has nothing to say.</summary>
     public static readonly InteractionCheck None = new(false, null);
@@ -92,6 +101,15 @@ public sealed class Interaction
     /// <summary>Breaks a tie between interactions on the same kind of place. Higher goes first.</summary>
     public int Priority { get; init; }
 
+    /// <summary>The quest this belongs to, when a quest declared it. Listed with it, so a client can mark it.</summary>
+    public string? QuestId { get; init; }
+
+    /// <summary>That quest's name as the player reads it.</summary>
+    public string? QuestName { get; init; }
+
+    /// <summary>What it is to that quest: "offer" or "objective". Listed as "recovery" while it is one.</summary>
+    public string? QuestRole { get; init; }
+
     /// <summary>The player, and the thing in reach when the place is an NPC or an item.</summary>
     public required Func<Entity, Entity?, InteractionCheck> Check { get; init; }
 
@@ -110,5 +128,19 @@ public sealed class Interaction
 /// <summary>One interaction in reach that the typed words fit.</summary>
 public sealed record InteractionMatch(Interaction Interaction, Entity? Target, bool ExactVerb, int Reach);
 
-/// <summary>One line of "what can I do here".</summary>
-public sealed record InteractionListing(string Command, string? On, string Kind);
+/// <summary>
+/// One line of "what can I do here". The quest fields are set only for something a quest
+/// declared: which quest, its name, and "offer", "objective" or "recovery".
+/// </summary>
+public sealed record InteractionListing(
+    string Command,
+    string? On,
+    string Kind,
+    string? QuestId = null,
+    string? QuestRole = null,
+    string? QuestName = null)
+{
+    public const string RoleOffer = "offer";
+    public const string RoleObjective = "objective";
+    public const string RoleRecovery = "recovery";
+}

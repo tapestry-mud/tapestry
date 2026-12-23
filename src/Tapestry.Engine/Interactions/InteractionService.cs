@@ -147,7 +147,7 @@ public sealed class InteractionService
         var alone = arguments == null || arguments.Count == 0;
         var needsNoun = alone && InReach(player).Any(c =>
             c.Interaction.NounFromTarget && !c.Interaction.Hidden && c.Interaction.Words[0] == word
-            && c.Interaction.Check(player, c.Target) is { Applies: true, Repeat: false });
+            && c.Interaction.Check(player, c.Target).Useful);
         _messenger.Tell(playerId, needsNoun ? char.ToUpperInvariant(word[0]) + word[1..] + " what?\r\n" : NotHere);
         return true;
     }
@@ -212,12 +212,21 @@ public sealed class InteractionService
                 continue;
             }
             var check = interaction.Check(player, target);
-            if (!check.Applies || check.Repeat)
+            if (!check.Useful)
             {
                 continue;
             }
             seen.Add(text);
-            listed.Add(new InteractionListing(text, target?.Name, interaction.Place.ToString().ToLowerInvariant()));
+            var role = interaction.QuestId == null
+                ? null
+                : check.Recovery ? InteractionListing.RoleRecovery : interaction.QuestRole;
+            listed.Add(new InteractionListing(
+                text,
+                target?.Name,
+                interaction.Place.ToString().ToLowerInvariant(),
+                interaction.QuestId,
+                role,
+                interaction.QuestId == null ? null : interaction.QuestName));
         }
         return listed;
     }

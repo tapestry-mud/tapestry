@@ -353,7 +353,11 @@ the `feat/quest-line` branch. That work added, in summary:
   `calm`) and `hint` (`active`, `never`). `feedback` lines (`before`,
   `blocked`, `after`) are what the act says when it would do nothing. The
   loader records each one through the seal as kind `interaction`; no quest
-  word is registered as a command.
+  word is registered as a command. Each is listed with its quest's id and
+  name and a role: `offer`, `objective`, or `recovery`. An act is a recovery
+  when it is complete, its stage is still current, it has an `if`, and that
+  `if` passes again: what it gave was lost. A complete act with no `if` is a
+  plain repeat and is not listed.
   (src/Tapestry.Engine/Quests/QuestInteractions.cs,
   src/Tapestry.Scripting/PackLoader.cs,
   src/Tapestry.Engine/Quests/QuestValidator.cs)

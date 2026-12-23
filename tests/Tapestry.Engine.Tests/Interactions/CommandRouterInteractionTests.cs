@@ -5,6 +5,32 @@ namespace Tapestry.Engine.Tests.Interactions;
 
 public class CommandRouterInteractionTests
 {
+    [Fact]
+    public void ARecovery_IsListed_ButStillWaitsBehindSomethingNeverDone()
+    {
+        _bench.Add("lost", InteractionPlace.Room, _bench.Graves.Id, verb: "pick apples", check: _ => InteractionCheck.Recover);
+        _bench.Add("seen", InteractionPlace.Room, _bench.Graves.Id, verb: "rub stone", check: _ => InteractionCheck.Again);
+
+        _bench.Service.ListFor(_bench.Player).Select(l => l.Command).Should().Equal(["pick apples"], "a plain repeat is not worth listing");
+        _bench.Service.ListFor(_bench.Player).Single().QuestRole.Should().BeNull("no quest declared it, so it is not marked");
+
+        _bench.Add("fresh", InteractionPlace.Room, _bench.Graves.Id, verb: "pick apples");
+        _bench.Type("pick apples");
+
+        _bench.Ran.Should().Equal(["fresh"], "one input, one effect, and the one never done goes first");
+    }
+
+    [Fact]
+    public void ABareVerb_AtARecovery_AsksWhat()
+    {
+        _bench.Put(_bench.Graves, EntityTypes.Item, "village:headstone", "a weathered headstone", "stone");
+        _bench.Add("rub", InteractionPlace.Item, "village:headstone", verb: "rub", check: _ => InteractionCheck.Recover);
+
+        _bench.Type("rub");
+
+        _bench.Heard.Should().Contain("Rub what?\r\n");
+    }
+
     private readonly InteractionBench _bench = new();
     private readonly List<string> _commandsRun = new();
 

@@ -67,7 +67,15 @@ public class InteractionsModule : IJintApiModule
             return [];
         }
         return _service.ListFor(entity)
-            .Select(listing => (object)new { command = listing.Command, on = listing.On, kind = listing.Kind })
+            .Select(listing => (object)new
+            {
+                command = listing.Command,
+                on = listing.On,
+                kind = listing.Kind,
+                questId = listing.QuestId,
+                questRole = listing.QuestRole,
+                questName = listing.QuestName,
+            })
             .ToArray();
     }
 

@@ -130,7 +130,8 @@ the command list or help, and two packs may use the same verb without colliding.
 - **One input, one effect.** Matches are ordered: verb typed in full before abbreviated,
   then nearest reach, then higher priority, then earlier registered. The first one whose
   check applies runs, and no other. A match that would only repeat something already done
-  yields to one that would do something new.
+  yields to one that would do something new. A recovery (done once, and it would give back
+  something lost) is a repeat for this order, but it is listed.
   (src/Tapestry.Engine/Interactions/InteractionService.cs)
 - **Where it sits in dispatch.** In order: an interaction with its verb typed in full, a
   command typed as its own keyword or alias (that the actor may use), an abbreviated
@@ -168,9 +169,11 @@ the command list or help, and two packs may use the same verb without colliding.
   checked with the quest). A lenient pack gets warnings instead.
   (src/Tapestry.Engine/Quests/QuestValidator.cs)
 - **Discovery.** `InteractionService.ListFor(player)` gives what would do something new
-  for that player here, never a hidden one. It feeds GMCP `Room.Actions` and the script
-  call `tapestry.interactions.listFor`. `hint: never` removes an interaction from every
-  listing.
+  for that player here, and any recovery, never a hidden one and never a plain repeat. It
+  feeds GMCP `Room.Actions` and the script call `tapestry.interactions.listFor`.
+  `hint: never` removes an interaction from every listing. A listing for something a quest
+  declared also carries `questId`, `questName` and `questRole`: `offer`, `objective`, or
+  `recovery` while it is one. Anything else is listed with no quest fields.
   (src/Tapestry.Engine/Interactions/InteractionService.cs;
   src/Tapestry.Server/Gmcp/Handlers/RoomActionsHandler.cs)
 

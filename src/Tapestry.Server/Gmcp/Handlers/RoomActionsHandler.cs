@@ -21,8 +21,9 @@ public class RoomActionsHandler : IGmcpPackageHandler
         "quest.completed", "quest.abandoned", "interaction.performed",
     ];
 
-    // Something came into or left the room, so everyone there may see a different list.
-    private static readonly string[] RoomEvents = ["entity.item.dropped", "entity.item.picked_up"];
+    // Something came into the room, left it or changed hands, so everyone there may see a
+    // different list. Handing a quest's item to the wrong person is how it gets lost.
+    private static readonly string[] RoomEvents = ["entity.item.dropped", "entity.item.given", "entity.item.picked_up"];
 
     private readonly IGmcpConnectionManager _connectionManager;
     private readonly World _world;
@@ -130,10 +131,21 @@ public class RoomActionsHandler : IGmcpPackageHandler
     }
 
     private static string Signature(IReadOnlyList<InteractionListing> listings) =>
-        string.Join('\n', listings.Select(l => $"{l.Command}|{l.On}|{l.Kind}"));
+        string.Join('\n', listings.Select(l => $"{l.Command}|{l.On}|{l.Kind}|{l.QuestId}|{l.QuestRole}|{l.QuestName}"));
 
+    // An action no quest declared is sent with no quest fields at all, not with empty ones.
     private static object Payload(IReadOnlyList<InteractionListing> listings) => new
     {
-        actions = listings.Select(l => new { command = l.Command, on = l.On, kind = l.Kind }).ToList(),
+        actions = listings.Select(l => l.QuestId == null
+            ? (object)new { command = l.Command, on = l.On, kind = l.Kind }
+            : new
+            {
+                command = l.Command,
+                on = l.On,
+                kind = l.Kind,
+                questId = l.QuestId,
+                questRole = l.QuestRole,
+                questName = l.QuestName,
+            }).ToList(),
     };
 }

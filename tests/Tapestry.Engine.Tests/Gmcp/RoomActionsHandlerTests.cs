@@ -117,8 +117,31 @@ public class RoomActionsHandlerTests
         Sent().Last().Should().Be("""{"actions":[]}""");
     }
 
+    [Fact]
+    public void AQuestsAction_CarriesItsQuest_AndAChangeOfRoleIsSentAgain()
+    {
+        var check = InteractionCheck.Live;
+        _registry.Register(new Interaction
+        {
+            Name = "pies", Owner = "village", Verb = "pick apples", Place = InteractionPlace.Room, PlaceId = _graves.Id,
+            QuestId = "village:pies", QuestName = "Pie", QuestRole = "objective",
+            Check = (_, _) => check, Run = (_, _) => { },
+        });
+
+        _handler.SendBurst("conn-1", _player);
+        Sent().Last().Should().Be(
+            """{"actions":[{"command":"pick apples","on":null,"kind":"room","questId":"village:pies","questRole":"objective","questName":"Pie"}]}""");
+
+        check = InteractionCheck.Recover;
+        Publish("entity.item.dropped", _player, _graves.Id);
+
+        Sent().Should().HaveCount(2, "the words are the same but what they mean to the player changed");
+        Sent().Last().Should().Contain("\"questRole\":\"recovery\"");
+    }
+
     [Theory]
     [InlineData("entity.item.dropped")]
+    [InlineData("entity.item.given")]
     [InlineData("entity.item.picked_up")]
     public void AnItemComingOrGoing_UpdatesEveryPlayerInThatRoom(string type)
     {

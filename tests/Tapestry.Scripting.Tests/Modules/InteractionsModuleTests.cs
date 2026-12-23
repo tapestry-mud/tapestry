@@ -121,6 +121,24 @@ public class InteractionsModuleTests
     }
 
     [Fact]
+    public void ListFor_SaysWhichQuestAnActionBelongsTo_AndLeavesTheRestUnmarked()
+    {
+        _bench.Load("tapestry.interactions.register({ verb: 'pet dog', room: 'village:graves', handler: function() {} });");
+        _bench.Seal();
+        _bench.Provider.GetService(typeof(InteractionRegistry)).As<InteractionRegistry>().Register(new Interaction
+        {
+            Name = "pies", Owner = "village", Verb = "pick apples", Place = InteractionPlace.Room, PlaceId = "village:graves",
+            QuestId = "village:pies", QuestName = "Pie", QuestRole = "objective",
+            Check = (_, _) => InteractionCheck.Live, Run = (_, _) => { },
+        });
+
+        var listed = EsmTest.Eval(_bench.Runtime,
+            $"tapestry.interactions.listFor('{_bench.Player.Id}').map(a => [a.command, a.questId, a.questRole, a.questName].join('|')).join(';')");
+
+        listed.Should().Be("pet dog|||;pick apples|village:pies|objective|Pie");
+    }
+
+    [Fact]
     public void Pace_IsReadFromTheScript_AndABadOneIsRefused()
     {
         _bench.Load("tapestry.interactions.register({ verb: 'pick apples', room: 'village:graves', pace: 'calm', handler: function() {} });");

@@ -89,6 +89,9 @@ public class QuestInteractions
                     PlaceId = place.Value.Id,
                     Pace = PaceOf(objective.Pace),
                     Hidden = objective.Hint == HintNever,
+                    QuestId = quest.Id,
+                    QuestName = quest.Name,
+                    QuestRole = InteractionListing.RoleObjective,
                     Check = (player, _) => CheckAct(player, quest, objective),
                     Run = (player, _) => Fire(player, quest, objective),
                 };
@@ -115,6 +118,9 @@ public class QuestInteractions
                     PlaceId = place.Value.Item2,
                     Pace = PaceOf(offer.Pace),
                     Hidden = offer.Hint == HintNever,
+                    QuestId = quest.Id,
+                    QuestName = quest.Name,
+                    QuestRole = InteractionListing.RoleOffer,
                     Check = (player, _) => CheckOffer(player, quest),
                     Run = (player, _) => Accept(player, quest),
                 };
@@ -165,6 +171,8 @@ public class QuestInteractions
                 return InteractionCheck.Live;
             case TriggerReadiness.ReadyAgain:
                 return InteractionCheck.Again;
+            case TriggerReadiness.ReadyToRecover:
+                return InteractionCheck.Recover;
             case TriggerReadiness.Blocked:
                 return InteractionCheck.Say(BuiltinRules.TellText(objective.Feedback?.Blocked));
         }

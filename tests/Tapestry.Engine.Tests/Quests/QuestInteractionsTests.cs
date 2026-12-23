@@ -16,6 +16,7 @@ public class QuestInteractionsTests
     private readonly InteractionRegistry _actions = new();
     private readonly CommandRegistry _commands = new();
     private readonly CommandRouter _router;
+    private readonly InteractionService _listed;
 
     public QuestInteractionsTests()
     {
@@ -31,6 +32,7 @@ public class QuestInteractionsTests
         var service = new InteractionService(_actions, _bench.World, _bench.Bus, _bench.Fakes.Messenger);
         service.Start();
         _router = new CommandRouter(_commands, new SessionManager(), _bench.World, interactions: service);
+        _listed = service;
     }
 
     /// <summary>Registers what a quest lets a player do, as the pack loader does at the seal.</summary>
@@ -565,6 +567,73 @@ public class QuestInteractionsTests
         built.Pace.Should().Be(InteractionPace.Calm);
         built.Hidden.Should().BeTrue();
         built.Owner.Should().Be("village");
+    }
+
+    [Fact]
+    public void WhatAQuestLetsAPlayerDo_IsListedWithItsQuest_AsAnOfferOrAnObjective()
+    {
+        Seal(_bench.Add(new QuestDefinition
+        {
+            Id = "village:sack",
+            Name = "Half a Sack",
+            Giver = "village:garrick",
+            Offer = new QuestOffer { Verb = "lift sack" },
+            Stages = [QuestBench.Stage("only",
+                new QuestObjective { Id = "step", Type = "act", Verb = "pick apples", Room = _forge.Id },
+                QuestBench.Milestone("home"))],
+        }));
+
+        _listed.ListFor(Player).Should().Equal(
+            new InteractionListing("lift sack", "village:garrick", "npc", "village:sack", "offer", "Half a Sack"));
+
+        Type("lift sack");
+
+        _listed.ListFor(Player).Should().Equal(
+            new InteractionListing("pick apples", null, "room", "village:sack", "objective", "Half a Sack"));
+    }
+
+    [Fact]
+    public void AnActDoneOnce_WhoseConditionPassesAgain_IsARecovery_AndStaysListed()
+    {
+        // The apples were picked, then lost. The tree would give them again, so it says so.
+        Act("pies", new QuestObjective
+        {
+            Verb = "pick apples", Room = _forge.Id,
+            If = QuestBench.Block("lacks_item", "hoop"),
+            Do = [QuestBench.Block("give_item", "hoop")],
+        });
+        string?[] Roles() => _listed.ListFor(Player).Select(l => l.QuestRole).ToArray();
+        Roles().Should().BeEmpty("the quest is not taken yet");
+
+        _bench.Service.AcceptQuest(Player, "village:pies");
+        Roles().Should().Equal(["objective"], "it has never been done");
+
+        Type("pick apples");
+        Roles().Should().BeEmpty("the player is carrying what it gives");
+
+        Player.RemoveFromContents(Player.Contents.Single());
+        Roles().Should().Equal(["recovery"], "it is done, and would give the lost thing again");
+
+        Type("pick apples");
+        Player.Contents.Should().HaveCount(1);
+        Roles().Should().BeEmpty();
+
+        Player.RemoveFromContents(Player.Contents.Single());
+        _bench.Service.AdvanceObjective(Player.Id, "village:pies", "home", 1);
+        Roles().Should().BeEmpty("the quest is over");
+    }
+
+    [Fact]
+    public void AnActDoneOnce_WithNoCondition_IsOnlyARepeat_AndIsNotListed()
+    {
+        Act("letter", new QuestObjective { Verb = "rub stone", Room = _forge.Id, Do = [QuestBench.Block("tell", "Charcoal.")] });
+        _bench.Service.AcceptQuest(Player, "village:letter");
+        _listed.ListFor(Player).Should().ContainSingle();
+
+        Type("rub stone");
+
+        Done("letter").Should().BeTrue();
+        _listed.ListFor(Player).Should().BeEmpty("doing it again would only say the same thing");
     }
 
     [Fact]
