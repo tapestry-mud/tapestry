@@ -2,6 +2,13 @@ using YamlDotNet.Serialization;
 
 namespace Tapestry.Engine.Quests;
 
+public sealed class ActFeedback
+{
+    public string? Before { get; set; }
+    public string? Blocked { get; set; }
+    public string? After { get; set; }
+}
+
 public class QuestObjective
 {
     public string Id { get; set; } = "";
@@ -34,6 +41,8 @@ public class QuestObjective
 
     /// <summary>act: the command the player types in <see cref="Room"/>, such as "rub stone".</summary>
     public string? Verb { get; set; }
+
+    public ActFeedback? Feedback { get; set; }
 
     /// <summary>act: the room the verb works in.</summary>
     public string? Room { get; set; }

@@ -315,10 +315,9 @@ public class PackLoader : IPackManifestProvider
 
         var interactions = _questInteractions;
         var commands = _commandRegistry;
-        foreach (var objective in quest.Stages.SelectMany(stage => stage.Objectives).Where(o => o.Type == "act"))
+        foreach (var word in QuestInteractions.CommandWords(quest))
         {
-            var word = QuestInteractions.Normalize(objective.Verb).Split(' ')[0];
-            if (word.Length == 0 || !_questVerbs.Add(packNamespace + "/" + word))
+            if (!_questVerbs.Add(packNamespace + "/" + word))
             {
                 continue;
             }

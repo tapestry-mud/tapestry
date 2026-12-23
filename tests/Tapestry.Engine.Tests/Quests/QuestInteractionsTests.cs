@@ -86,6 +86,27 @@ public class QuestInteractionsTests
     }
 
     [Fact]
+    public void OfferVerb_RequiresTheGiverAndSharesProgressWithSpeech()
+    {
+        var quest = Wheel();
+        quest.Offer!.Verb = "lift sack";
+        quest.OnAccept = [QuestBench.Block("give_item", "hoop")];
+        _interactions.VerbWords().Should().Contain("lift");
+        WalkTo(_mill);
+        _interactions.RunVerbCommand(Player.Id, "lift", ["sack"]);
+        Player.Contents.Should().BeEmpty();
+        WalkTo(_forge);
+        _interactions.RunVerbCommand(Player.Id, "lift", ["rail"]);
+        Player.Contents.Should().BeEmpty();
+        _interactions.RunVerbCommand(Player.Id, "LIFT", ["sack"]);
+        Player.Contents.Should().HaveCount(1);
+        Say("work");
+        _interactions.RunVerbCommand(Player.Id, "lift", ["sack"]);
+        Player.Contents.Should().HaveCount(1);
+        _bench.Heard.Should().Contain("The miller has the hoop.");
+    }
+
+    [Fact]
     public void SayingTheWord_InTheGiversRoom_AcceptsTheQuest_AndSendsTheOfferLine()
     {
         Wheel();
@@ -309,6 +330,39 @@ public class QuestInteractionsTests
 
         _bench.Service.IsActive(Player.Id, quest.Id).Should().BeFalse();
         _bench.Heard.Should().Contain("quest log is full");
+    }
+
+    [Fact]
+    public void ActFeedback_FollowsThePlayersErrandAndAllowsReplacement()
+    {
+        var pick = new QuestObjective
+        {
+            Id = "pick", Type = "act", Verb = "pick apples", Room = _mill.Id,
+            If = QuestBench.Block("lacks_item", "hoop"),
+            Do = [QuestBench.Block("give_item", "hoop")],
+            Feedback = new ActFeedback { Before = "Ask Pip.", Blocked = "Pack full of apples.", After = "Bare branches." }
+        };
+        const string id = "village:pies";
+        _bench.Add(new QuestDefinition { Id = id, Name = "Pie",
+            Stages = [QuestBench.Stage("errand", pick, QuestBench.Milestone("home"))] });
+        void Pick() => _interactions.RunVerbCommand(Player.Id, "pick", ["apples"]);
+        Pick();
+        _bench.Heard.Should().NotContain("Ask Pip.");
+        WalkTo(_mill);
+        Pick();
+        _bench.Heard.Should().Contain("Ask Pip.");
+        _bench.Service.AcceptQuest(Player, id);
+        Pick();
+        _bench.Heard.Should().NotContain("Pack full of apples.");
+        Pick();
+        Player.Contents.Should().HaveCount(1);
+        _bench.Heard.Should().Contain("Pack full of apples.");
+        Player.RemoveFromContents(Player.Contents.Single());
+        Pick();
+        Player.Contents.Should().HaveCount(1);
+        _bench.Service.AdvanceObjective(Player.Id, id, "home", 1);
+        Pick();
+        _bench.Heard.Should().Contain("Bare branches.");
     }
 
     [Fact]

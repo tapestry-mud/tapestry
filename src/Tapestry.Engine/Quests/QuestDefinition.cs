@@ -53,6 +53,9 @@ public class QuestDefinition
 
 public class QuestOffer
 {
+    /// <summary>An action typed in the giver's room, without speaking it aloud.</summary>
+    public string? Verb { get; set; }
+
     /// <summary>What the player says in the giver's room.</summary>
     public string? Say { get; set; }
 

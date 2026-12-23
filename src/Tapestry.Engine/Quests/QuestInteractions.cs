@@ -55,14 +55,16 @@ public class QuestInteractions
         return string.Join(' ', words);
     }
 
-    /// <summary>The first word of every act verb, for registering as commands.</summary>
+    public static IEnumerable<string> CommandWords(QuestDefinition quest) =>
+        quest.Stages.SelectMany(stage => stage.Objectives)
+            .Where(o => o.Type == "act").Select(o => o.Verb)
+            .Append(quest.Offer?.Verb)
+            .Select(verb => Normalize(verb).Split(' ')[0])
+            .Where(word => word.Length > 0);
+
     public IReadOnlyCollection<string> VerbWords()
     {
-        return ActObjectives()
-            .Select(entry => Normalize(entry.Objective.Verb).Split(' ')[0])
-            .Where(word => word.Length > 0)
-            .Distinct()
-            .ToList();
+        return _registry.All().SelectMany(CommandWords).Distinct().ToList();
     }
 
     /// <summary>Said when an offer cannot land because the player holds too many quests.</summary>
@@ -153,10 +155,47 @@ public class QuestInteractions
     {
         var player = _world.GetEntity(entityId);
         var typed = string.Join(" ", arguments.Prepend(command));
-        if (player != null && !HandleVerb(player, typed))
+        if (player == null || player.Type != EntityTypes.Player || HandleVerb(player, typed)) { return; }
+        var verb = Normalize(typed);
+        var room = player.LocationRoomId == null ? null : _world.GetRoom(player.LocationRoomId);
+        if (room != null && verb.Length > 0)
+        {
+            foreach (var quest in _registry.All())
+            {
+                if (quest.Offer?.Verb != null && Normalize(quest.Offer.Verb) == verb &&
+                    IsPresent(room, quest.Giver) && AnswerOffer(player, quest)) { return; }
+            }
+        }
+        if (!ExplainVerb(player, verb))
         {
             _messenger.Tell(entityId, NothingHappens);
         }
+    }
+
+    private bool ExplainVerb(Entity player, string verb)
+    {
+        // Only a matching, current action may explain a failed gate. Never reveal a later stage.
+        foreach (var (_, objective) in CurrentObjectives(player, "act"))
+        {
+            if (objective.Feedback != null && objective.Room == player.LocationRoomId &&
+                Normalize(objective.Verb) == verb && Tell(player, objective.Feedback.Blocked))
+            {
+                return true;
+            }
+        }
+        foreach (var (quest, objective) in ActObjectives())
+        {
+            if (objective.Feedback == null || objective.Room != player.LocationRoomId ||
+                Normalize(objective.Verb) != verb) { continue; }
+            var line = _quests.GetStatus(player, quest.Id) switch
+            {
+                QuestStatus.Open => objective.Feedback.Before,
+                QuestStatus.Done => objective.Feedback.After,
+                _ => null
+            };
+            if (Tell(player, line)) { return true; }
+        }
+        return false;
     }
 
     private bool Fire(Entity player, QuestDefinition quest, QuestObjective objective)

@@ -228,9 +228,13 @@ public sealed class QuestValidator
             {
                 Problem("has offer.say but no giver to say it to");
             }
-            if (string.IsNullOrWhiteSpace(quest.Offer.Say) && string.IsNullOrEmpty(quest.Offer.Enter))
+            if (quest.Offer.Verb != null && (string.IsNullOrWhiteSpace(quest.Giver) || QuestInteractions.Normalize(quest.Offer.Verb).Length == 0))
             {
-                Problem("has an offer with neither say nor enter, so nothing can start it");
+                Problem("offer.verb requires a command and a giver");
+            }
+            if (string.IsNullOrWhiteSpace(quest.Offer.Say) && string.IsNullOrEmpty(quest.Offer.Enter) && quest.Offer.Verb == null)
+            {
+                Problem("has an offer without say, verb or enter, so nothing can start it");
             }
             Need(_catalog.RoomExists(quest.Offer.Enter ?? ""), "room", quest.Offer.Enter, "offer.enter");
             Text(quest.Offer.Tell, "offer.tell");
@@ -349,6 +353,16 @@ public sealed class QuestValidator
                         break;
                 }
 
+                if (objective.Feedback is { } feedback)
+                {
+                    if (objective.Type != "act" || string.IsNullOrWhiteSpace(objective.Room))
+                    {
+                        Problem($"{where} needs an act with a room to use feedback");
+                    }
+                    Text(feedback.Before, where + " feedback.before");
+                    Text(feedback.Blocked, where + " feedback.blocked");
+                    Text(feedback.After, where + " feedback.after");
+                }
                 if (objective.From != null && objective.Type != "loot")
                 {
                     Problem($"{where} sets from, which only a loot objective has");
