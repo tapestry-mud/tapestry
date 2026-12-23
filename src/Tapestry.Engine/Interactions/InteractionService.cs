@@ -178,6 +178,9 @@ public sealed class InteractionService
     }
 
     /// <summary>What this player could usefully do here, for clients and for text. Hidden ones are never in it.</summary>
+    /// <summary>False when no pack declared any interaction, so there is nothing to list anywhere.</summary>
+    public bool HasAny => !_registry.IsEmpty;
+
     public IReadOnlyList<InteractionListing> ListFor(Entity player)
     {
         if (_registry.IsEmpty || player.Type != EntityTypes.Player)
