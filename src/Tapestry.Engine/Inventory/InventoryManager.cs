@@ -99,6 +99,41 @@ public class InventoryManager : IQuestInventoryService
         return true;
     }
 
+    /// <summary>
+    /// Moves an item out of a container (a corpse, a chest, a sack) into the taker's hands.
+    /// To the rest of the world this is a pickup: it publishes <c>entity.item.picked_up</c>
+    /// with the taker as the source, so looting counts wherever picking up counts.
+    /// </summary>
+    public bool TakeFrom(Entity container, Entity taker, Entity item)
+    {
+        if (!container.Contents.Contains(item))
+        {
+            return false;
+        }
+
+        container.RemoveFromContents(item);
+        taker.AddToContents(item);
+        if (_currency.TryAutoConvert(taker, item))
+        {
+            return true;
+        }
+
+        _eventBus.Publish(new GameEvent
+        {
+            Type = "entity.item.picked_up",
+            SourceEntityId = taker.Id,
+            TargetEntityId = item.Id,
+            RoomId = taker.LocationRoomId,
+            Data =
+            {
+                ["itemName"] = item.Name,
+                ["templateId"] = item.GetProperty<string>(CommonProperties.TemplateId),
+                ["containerId"] = container.Id
+            }
+        });
+        return true;
+    }
+
     public bool Give(Entity from, Entity to, Entity item, bool silent = false)
     {
         if (!from.Contents.Contains(item))

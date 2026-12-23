@@ -34,6 +34,8 @@ public class QuestObjectiveWatcher
         _eventBus.Subscribe("ability.used", OnAbilityUsed);
         _eventBus.Subscribe("combat.drill.finished", OnDrillFinished);
         _eventBus.Subscribe("player.login", OnPlayerLogin);
+        // A new character is promoted in place by the creation flow and never logs in.
+        _eventBus.Subscribe("character.created", OnPlayerLogin);
 
         // Check objectives read the world, so they are looked at again whenever the world
         // changes for one player. Nothing here runs on a timer.

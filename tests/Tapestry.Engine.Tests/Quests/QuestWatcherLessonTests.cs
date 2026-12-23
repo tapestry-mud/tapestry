@@ -103,4 +103,21 @@ public class QuestWatcherLessonTests
 
         _bench.Service.IsCompleted(Player.Id, "village:ch1").Should().BeTrue();
     }
+
+    [Fact]
+    public void ANewCharacter_IsOfferedTheLine_WithoutLoggingIn()
+    {
+        // Character creation promotes the player in place. It never publishes player.login.
+        _bench.Add(new QuestDefinition
+        {
+            Id = "village:ch1",
+            Name = "Chapter One",
+            Stages = [QuestBench.Stage("only", new QuestObjective { Id = "reel", Type = "milestone" })],
+        });
+        _bench.Lines.Register(new QuestLine { Id = "village:main", Chapters = ["village:ch1"] });
+
+        _bench.Bus.Publish(new GameEvent { Type = "character.created", SourceEntityId = Player.Id });
+
+        _bench.Service.IsActive(Player.Id, "village:ch1").Should().BeTrue();
+    }
 }
