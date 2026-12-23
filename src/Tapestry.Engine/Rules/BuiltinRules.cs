@@ -34,7 +34,8 @@ public static class BuiltinRules
             },
             arg => LevelArgument(arg, services.Config) == null
                 ? "level needs a number or a map of track to number, such as { combat: 5 }"
-                : null);
+                : null,
+            references: arg => Tracks(arg, services.Config));
 
         registry.RegisterCheck("has_ability",
             (ctx, arg) => RuleArgs.Strings(arg).All(id => services.Proficiency.GetProficiency(ctx.Player.Id, id) != null),
@@ -57,16 +58,10 @@ public static class BuiltinRules
     {
         registry.RegisterEffect("give_item", new EffectDefinition
         {
-            Blocker = (ctx, arg) =>
+            Blocker = (ctx, args) =>
             {
-                foreach (var id in RuleArgs.Strings(arg))
-                {
-                    if (!services.Items.WouldFit(ctx.Player, ctx.Ref(id)))
-                    {
-                        return PackTooHeavy;
-                    }
-                }
-                return null;
+                var all = args.SelectMany(RuleArgs.Strings).Select(ctx.Ref).ToList();
+                return services.Items.WouldFitAll(ctx.Player, all) ? null : PackTooHeavy;
             },
             Apply = (ctx, arg, mode) =>
             {
@@ -100,7 +95,8 @@ public static class BuiltinRules
             },
         }, arg => LevelArgument(arg, services.Config) == null
             ? "xp needs a number or a map of track to number, such as { combat: 105 }"
-            : null);
+            : null,
+            references: arg => Tracks(arg, services.Config));
 
         registry.RegisterEffect("gold", new EffectDefinition
         {
@@ -263,6 +259,12 @@ public static class BuiltinRules
     {
         bool Matches(Entity item) => item.GetProperty<string>(CommonProperties.TemplateId) == templateId;
         return player.Contents.Any(Matches) || player.Equipment.Values.Any(Matches);
+    }
+
+    // A bare number lands on the default track, so that track is what it points at.
+    private static IEnumerable<RuleReference> Tracks(object? argument, RuleConfig config)
+    {
+        return (LevelArgument(argument, config)?.Keys ?? []).Select(track => new RuleReference("track", track));
     }
 
     private static ReferenceLister Refs(string kind)

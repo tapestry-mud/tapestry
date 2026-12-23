@@ -62,8 +62,9 @@ public class QuestReward
         {
             Add("tell", Tell);
         }
-        if (TotalXp() > 0)
+        if (Xp != null)
         {
+            // Even a malformed amount goes through, so the boot check can name it.
             Add("xp", Xp);
         }
         if (Gold > 0)

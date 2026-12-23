@@ -25,9 +25,25 @@ public sealed class ItemGranter : IItemGranter
 
     public bool WouldFit(Entity holder, string templateId)
     {
-        // Measure a throwaway copy. It is never tracked, so nothing leaks.
-        var sample = _items.CreateItem(templateId);
-        return sample != null && Fits(holder, sample);
+        return WouldFitAll(holder, [templateId]);
+    }
+
+    public bool WouldFitAll(Entity holder, IReadOnlyList<string> templateIds)
+    {
+        // Measure throwaway copies. They are never tracked, so nothing leaks.
+        var weight = 0;
+        foreach (var templateId in templateIds)
+        {
+            var sample = _items.CreateItem(templateId);
+            if (sample == null)
+            {
+                return false;
+            }
+            weight += sample.GetProperty<int>(InventoryProperties.Weight);
+        }
+
+        var maxWeight = holder.GetProperty<int>(InventoryProperties.MaxCarryWeight);
+        return maxWeight <= 0 || InventoryManager.GetCarryWeight(holder) + weight <= maxWeight;
     }
 
     public GrantOutcome Grant(Entity holder, string templateId, bool floorIfFull, out string itemName)

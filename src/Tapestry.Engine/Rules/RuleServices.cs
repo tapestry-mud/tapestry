@@ -30,6 +30,9 @@ public interface IItemGranter
 
     bool WouldFit(Entity holder, string templateId);
 
+    /// <summary>True when every one of these items can be carried at the same time.</summary>
+    bool WouldFitAll(Entity holder, IReadOnlyList<string> templateIds);
+
     /// <summary>
     /// Gives the item. When it will not fit and <paramref name="floorIfFull"/> is set it lands in the
     /// holder's room; otherwise nothing is created and the outcome is Failed.

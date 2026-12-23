@@ -233,4 +233,23 @@ public class BuiltinRulesTests
         engine.ValidateEffects([Block("learn", YamlMap(("bash", "seventy")))]).Should().ContainSingle();
         engine.ValidateEffects([Block("give_item", null)]).Should().ContainSingle();
     }
+
+    [Fact]
+    public void TwoItems_ThatFitAloneButNotTogether_AreRefusedWhole()
+    {
+        var fakes = new RuleFakes();
+        var engine = fakes.BuildEngine();
+        var player = new Entity("player", "Alice");
+        fakes.Items.Room = 1;
+        var effects = new[]
+        {
+            new Dictionary<string, object?> { ["give_item"] = "village:hoop" },
+            new Dictionary<string, object?> { ["give_item"] = "village:anvil" },
+        };
+
+        engine.TryRun(new RuleContext(player, "village"), effects, out var refusal).Should().BeFalse();
+
+        refusal.Should().Be(BuiltinRules.PackTooHeavy);
+        fakes.Items.Grants.Should().BeEmpty();
+    }
 }

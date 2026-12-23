@@ -53,9 +53,10 @@ public sealed class RuleEngine
             return null;
         }
 
-        foreach (var (name, argument) in Flatten(effects))
+        // All or none means the whole list has to fit at once, not each step by itself.
+        foreach (var uses in Flatten(effects).GroupBy(entry => entry.Name))
         {
-            var reason = _registry.GetEffect(name)?.Blocker?.Invoke(context, argument);
+            var reason = _registry.GetEffect(uses.Key)?.Blocker?.Invoke(context, uses.Select(entry => entry.Argument).ToList());
             if (reason != null)
             {
                 return reason;

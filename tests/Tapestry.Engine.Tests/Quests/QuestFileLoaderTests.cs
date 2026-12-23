@@ -193,4 +193,30 @@ public class QuestFileLoaderTests
 
         _problems.All.Should().ContainSingle().Which.Lenient.Should().BeTrue();
     }
+
+    [Fact]
+    public void KeysLeftBlank_LoadAsEmpty_NotAsNull()
+    {
+        Load("""
+            id: wheel
+            name: Wheel
+            prereqs:
+            on_accept:
+            rewards:
+            stages:
+              - id: only
+                description: Do it.
+                objectives:
+                  - id: step
+                    type: milestone
+                    do:
+            """);
+
+        _problems.All.Should().BeEmpty();
+        var quest = _quests.Get("village:wheel")!;
+        quest.Prereqs.Should().NotBeNull();
+        quest.OnAccept.Should().BeEmpty();
+        quest.Rewards.ToEffects().Should().BeEmpty();
+        quest.Stages[0].Objectives[0].Do.Should().BeEmpty();
+    }
 }

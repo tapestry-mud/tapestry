@@ -67,6 +67,7 @@ public class QuestService
     // Fallback for callers built without a World. With one, players are always looked up live,
     // so a quest restored from a save pays out exactly like one accepted this session.
     private readonly Dictionary<Guid, Entity> _playerCache = new();
+    private readonly HashSet<(Guid PlayerId, string QuestId)> _accepting = new();
 
     private readonly HashSet<Guid> _checking = new();
     private readonly HashSet<Guid> _recheck = new();
@@ -122,9 +123,17 @@ public class QuestService
             return AcceptQuestResult.NotFound;
         }
 
+        // Mobs walk into rooms and say words too. Quests are for players.
+        if (player.Type != EntityTypes.Player)
+        {
+            return AcceptQuestResult.PrereqNotMet;
+        }
+
         var state = _stateRepo.GetOrCreate(player.Id);
 
-        if (state.Active.Any(q => q.QuestId == questId))
+        // An accept grant can finish another quest, and a finished quest offers the lines
+        // again. Until this accept lands, the quest counts as already taken.
+        if (state.Active.Any(q => q.QuestId == questId) || _accepting.Contains((player.Id, questId)))
         {
             return AcceptQuestResult.AlreadyActive;
         }
@@ -168,9 +177,17 @@ public class QuestService
             effects.Add(new Dictionary<string, object?> { ["tell"] = tell });
         }
         effects.AddRange(def.OnAccept);
-        if (_rules != null && !_rules.TryRun(context, effects, out refusal))
+        _accepting.Add((player.Id, questId));
+        try
         {
-            return AcceptQuestResult.Refused;
+            if (_rules != null && !_rules.TryRun(context, effects, out refusal))
+            {
+                return AcceptQuestResult.Refused;
+            }
+        }
+        finally
+        {
+            _accepting.Remove((player.Id, questId));
         }
 
         if (def.Stages.Count == 0)
@@ -345,10 +362,15 @@ public class QuestService
         }
     }
 
+    /// <param name="total">
+    /// When given, the objective's progress becomes this total (it never goes down) instead
+    /// of going up by one. Used where the world can be counted, such as items held.
+    /// </param>
     public void AdvanceMatchingObjectives(
         Guid playerId,
         string objectiveType,
-        Func<QuestObjective, bool> objectiveMatches)
+        Func<QuestObjective, bool> objectiveMatches,
+        Func<QuestObjective, int>? total = null)
     {
         var state = _stateRepo.Get(playerId);
         if (state == null)
@@ -377,7 +399,16 @@ public class QuestService
                     continue;
                 }
 
-                AdvanceObjective(playerId, active.QuestId, objDef.Id, 1);
+                var amount = 1;
+                if (total != null)
+                {
+                    var current = active.Objectives.FirstOrDefault(o => o.ObjectiveId == objDef.Id)?.Current ?? 0;
+                    amount = total(objDef) - current;
+                }
+                if (amount > 0)
+                {
+                    AdvanceObjective(playerId, active.QuestId, objDef.Id, amount);
+                }
             }
         }
     }
@@ -506,7 +537,12 @@ public class QuestService
     public QuestState? GetState(Guid playerId) => _stateRepo.Get(playerId);
 
     /// <summary>A chapter of a line cannot be dropped, whatever its file says.</summary>
-    public bool IsAbandonable(QuestDefinition def) => def.Abandonable && _lines?.IsChapter(def.Id) != true;
+    /// <summary>
+    /// A chapter of a line cannot be dropped, and neither can an option of a choice: dropping
+    /// one would reopen the others, and a player could collect every option's grants.
+    /// </summary>
+    public bool IsAbandonable(QuestDefinition def) =>
+        def.Abandonable && string.IsNullOrEmpty(def.Choice) && _lines?.IsChapter(def.Id) != true;
 
     public QuestStatus GetStatus(Entity player, string questId)
     {

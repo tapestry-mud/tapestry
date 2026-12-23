@@ -2,6 +2,8 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Tapestry.Engine.Abilities;
 using Tapestry.Engine.Classes;
+using Tapestry.Engine.Combat;
+using Tapestry.Engine.Progression;
 using Tapestry.Engine.Items;
 using Tapestry.Engine.Mobs;
 using Tapestry.Engine.Rules;
@@ -16,6 +18,10 @@ public interface IQuestReferenceCatalog
     bool RoomExists(string id);
     bool AbilityExists(string id);
     bool ClassExists(string id);
+    bool TrackExists(string name);
+
+    /// <summary>The encounter preset a mob names, or null when it names none.</summary>
+    string? MobEncounter(string id);
 }
 
 public sealed class EngineQuestReferenceCatalog : IQuestReferenceCatalog
@@ -25,9 +31,11 @@ public sealed class EngineQuestReferenceCatalog : IQuestReferenceCatalog
     private readonly World _world;
     private readonly AbilityRegistry _abilities;
     private readonly ClassRegistry _classes;
+    private readonly ProgressionManager _progression;
 
-    public EngineQuestReferenceCatalog(SpawnManager mobs, ItemRegistry items, World world, AbilityRegistry abilities, ClassRegistry classes)
+    public EngineQuestReferenceCatalog(SpawnManager mobs, ItemRegistry items, World world, AbilityRegistry abilities, ClassRegistry classes, ProgressionManager progression)
     {
+        _progression = progression;
         _mobs = mobs;
         _items = items;
         _world = world;
@@ -40,6 +48,13 @@ public sealed class EngineQuestReferenceCatalog : IQuestReferenceCatalog
     public bool RoomExists(string id) => _world.GetRoom(id) != null;
     public bool AbilityExists(string id) => _abilities.Has(id);
     public bool ClassExists(string id) => _classes.Has(id);
+    public bool TrackExists(string name) => _progression.GetTrackDefinition(name) != null;
+
+    public string? MobEncounter(string id)
+    {
+        var template = _mobs.GetTemplate(id);
+        return template != null && template.Properties.TryGetValue(EncounterRules.Property, out var value) ? value?.ToString() : null;
+    }
 }
 
 /// <summary>
@@ -126,6 +141,12 @@ public sealed class QuestValidator
         void Problem(string message) =>
             _problems.Add(quest.PackName ?? "(unknown pack)", quest.Lenient, quest.SourceFile, $"quest '{quest.Id}' {message}");
 
+        void Warn(string message) =>
+            _warnings.Add($"[{quest.PackName}] {quest.SourceFile}: quest '{quest.Id}' {message}");
+
+        // Effects worth farming. An errand item handed out again is how a lost one is replaced.
+        static bool Pays(string effect) => effect is "xp" or "gold" or "learn" or "class" or "race";
+
         void Need(bool exists, string what, string? id, string where)
         {
             if (!string.IsNullOrEmpty(id) && !exists)
@@ -182,6 +203,9 @@ public sealed class QuestValidator
                     case "choice":
                         Need(_choices.Get(full) != null, "choice", full, where);
                         break;
+                    case "track":
+                        Need(_catalog.TrackExists(reference.Id), "progression track", reference.Id, where);
+                        break;
                 }
             }
         }
@@ -204,6 +228,10 @@ public sealed class QuestValidator
             {
                 Problem("has offer.say but no giver to say it to");
             }
+            if (string.IsNullOrWhiteSpace(quest.Offer.Say) && string.IsNullOrEmpty(quest.Offer.Enter))
+            {
+                Problem("has an offer with neither say nor enter, so nothing can start it");
+            }
             Need(_catalog.RoomExists(quest.Offer.Enter ?? ""), "room", quest.Offer.Enter, "offer.enter");
             Text(quest.Offer.Tell, "offer.tell");
             Text(quest.Offer.After, "offer.after");
@@ -214,15 +242,36 @@ public sealed class QuestValidator
         {
             Need(_quests.Get(required) != null, "quest", required, "prereqs");
         }
+        foreach (var track in quest.Prereqs.Level.Keys)
+        {
+            Need(_catalog.TrackExists(track), "progression track", track, "prereqs.level");
+        }
+        if (quest.Prereqs.MinLevel > 0)
+        {
+            // min_level is a bare number: it reads the default track.
+            References(_rules.CheckReferences(new Dictionary<string, object?> { ["level"] = quest.Prereqs.MinLevel }), "prereqs.min_level");
+        }
         Checks(quest.Prereqs.If, "prereqs.if");
         Text(quest.Prereqs.Refuse, "prereqs.refuse");
 
         Effects(quest.OnAccept, "on_accept");
         Effects(quest.Rewards.ToEffects(), "rewards");
 
+        var canBeRetaken = quest.Abandonable && string.IsNullOrEmpty(quest.Choice) && !_lines.IsChapter(quest.Id);
+        var farmable = quest.OnAccept.SelectMany(step => step.Keys).Where(Pays).Distinct().ToList();
+        if (canBeRetaken && farmable.Count > 0)
+        {
+            Warn($"on_accept grants {string.Join(", ", farmable)}, and the quest can be abandoned and taken again. Set abandonable: false, or move the grant to rewards.");
+        }
+
         foreach (var stage in quest.Stages)
         {
             Text(stage.Tell, $"stage '{stage.Id}' tell");
+            // An objective written without an id is given one at registration, so only repeats can clash.
+            foreach (var repeated in stage.Objectives.GroupBy(o => o.Id).Where(g => g.Count() > 1))
+            {
+                Problem($"stage '{stage.Id}' has more than one objective '{repeated.Key}'");
+            }
             foreach (var objective in stage.Objectives)
             {
                 var where = $"objective '{objective.Id}'";
@@ -243,16 +292,26 @@ public sealed class QuestValidator
                 switch (objective.Type)
                 {
                     case "kill":
+                        Requires(!string.IsNullOrEmpty(objective.Target), "target");
                         Need(_catalog.MobExists(objective.Target), "NPC", objective.Target, where);
                         break;
                     case "collect":
+                        Requires(!string.IsNullOrEmpty(objective.Target), "target");
                         Need(_catalog.ItemExists(objective.Target), "item", objective.Target, where);
                         break;
                     case "deliver":
+                        Requires(!string.IsNullOrEmpty(objective.Target) && !string.IsNullOrEmpty(objective.Npc), "target and npc");
                         Need(_catalog.ItemExists(objective.Target), "item", objective.Target, where);
                         break;
                     case "visit":
+                        Requires(!string.IsNullOrEmpty(objective.Target), "target");
                         Need(_catalog.RoomExists(objective.Target), "room", objective.Target, where);
+                        break;
+                    case "milestone":
+                        if (objective.Count != 1)
+                        {
+                            Problem($"{where} is a milestone with count {objective.Count}. A milestone happens once.");
+                        }
                         break;
                     case "respond":
                         Requires(!string.IsNullOrWhiteSpace(objective.Say) && !string.IsNullOrEmpty(objective.Npc), "say and npc");
@@ -266,10 +325,26 @@ public sealed class QuestValidator
                     case "use":
                         Requires(!string.IsNullOrEmpty(objective.Ability), "ability");
                         Need(_catalog.AbilityExists(objective.Ability ?? ""), "ability", objective.Ability, where);
+                        if (!string.IsNullOrEmpty(objective.On) && _catalog.MobExists(objective.On)
+                            && !EncounterRules.ForPreset(_catalog.MobEncounter(objective.On)).TargetableByAbilities)
+                        {
+                            Problem($"{where} aims an ability at NPC '{objective.On}', which does not accept abilities, so it can never be done");
+                        }
                         break;
                     case "drill":
                         Requires(!string.IsNullOrEmpty(objective.Npc), "npc");
+                        if (!string.IsNullOrEmpty(objective.Npc) && _catalog.MobExists(objective.Npc)
+                            && EncounterRules.ForPreset(_catalog.MobEncounter(objective.Npc)).Continuous)
+                        {
+                            Problem($"{where} is a drill, but NPC '{objective.Npc}' is not a drill partner. Give it encounter: drill.");
+                        }
                         break;
+                }
+
+                if (objective.Type is "respond" or "act" && (objective.If == null || objective.If.Count == 0)
+                    && objective.Do.SelectMany(step => step.Keys).Any(name => name != "tell"))
+                {
+                    Warn($"{where} has a do with no if. The player can repeat it for as long as the stage lasts.");
                 }
 
                 Need(_catalog.MobExists(objective.Npc ?? ""), "NPC", objective.Npc, where);
@@ -341,9 +416,17 @@ public sealed class QuestValidator
         {
             var needs = new HashSet<string>(quest.Prereqs.QuestsCompleted);
             var blocks = quest.Stages.SelectMany(s => s.Objectives).Where(o => o.Type == "check").Select(o => o.If).Append(quest.Prereqs.If);
-            foreach (var reference in blocks.SelectMany(block => _rules.CheckReferences(block)).Where(r => r.Kind == "quest"))
+            foreach (var block in blocks)
             {
-                needs.Add(RuleIds.Qualify(reference.Id, quest.PackNamespace));
+                // Only "done" is a requirement. Waiting for a quest to be open or active is not.
+                var wanted = block != null && block.TryGetValue("quest", out var argument) ? RuleArgs.Map(argument) : null;
+                foreach (var (id, state) in wanted ?? new Dictionary<string, object?>())
+                {
+                    if (RuleArgs.Str(state) == "done")
+                    {
+                        needs.Add(RuleIds.Qualify(id, quest.PackNamespace));
+                    }
+                }
             }
             requires[quest.Id] = needs;
         }

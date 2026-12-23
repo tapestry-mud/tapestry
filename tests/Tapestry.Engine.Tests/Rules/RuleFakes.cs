@@ -89,7 +89,13 @@ internal sealed class RuleFakes
 
         public bool Exists(string templateId) => Templates.Contains(templateId);
 
-        public bool WouldFit(Entity holder, string templateId) => !TooHeavy.Contains(templateId);
+        /// <summary>How many more items the holder can take. Null means no limit.</summary>
+        public int? Room { get; set; }
+
+        public bool WouldFit(Entity holder, string templateId) => WouldFitAll(holder, [templateId]);
+
+        public bool WouldFitAll(Entity holder, IReadOnlyList<string> templateIds) =>
+            !templateIds.Any(TooHeavy.Contains) && (Room == null || templateIds.Count <= Room);
 
         public GrantOutcome Grant(Entity holder, string templateId, bool floorIfFull, out string itemName)
         {

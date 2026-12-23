@@ -59,7 +59,14 @@ public class QuestObjectiveWatcher
     private void OnStateChanged(GameEvent evt)
     {
         var player = evt.SourceEntityId == null ? null : _world.GetEntity(evt.SourceEntityId.Value);
-        if (player != null && _stateRepo.Get(player.Id)?.Active.Count > 0)
+        if (player == null || player.Type != EntityTypes.Player)
+        {
+            return;
+        }
+
+        // A chapter that was locked at login may have just come open.
+        _questService.AdvanceLines(player);
+        if (_stateRepo.Get(player.Id)?.Active.Count > 0)
         {
             _questService.ReevaluateChecks(player);
         }
@@ -112,7 +119,16 @@ public class QuestObjectiveWatcher
         if (evt.SourceEntityId == null) { return; }
         if (!evt.Data.TryGetValue("templateId", out var templateId) || templateId is not string itemTemplate) { return; }
 
-        AdvanceMatchingObjectives(evt.SourceEntityId.Value, "collect", obj => obj.Target == itemTemplate);
+        // Collect counts what the player is holding, not how many times they picked it up,
+        // so dropping an item and taking it again earns nothing.
+        var holder = _world.GetEntity(evt.SourceEntityId.Value);
+        var held = holder == null
+            ? 0
+            : holder.Contents.Concat(holder.Equipment.Values)
+                .Count(item => item.GetProperty<string>(CommonProperties.TemplateId) == itemTemplate);
+        // The pickup itself always counts for one, even if the item is already gone again.
+        held = Math.Max(held, 1);
+        _questService.AdvanceMatchingObjectives(evt.SourceEntityId.Value, "collect", obj => obj.Target == itemTemplate, _ => held);
 
         var template = _items?.GetTemplate(itemTemplate);
         if (template != null && template.Properties.TryGetValue("quest_grant", out var grantVal) && grantVal is string questGrant && !string.IsNullOrEmpty(questGrant))

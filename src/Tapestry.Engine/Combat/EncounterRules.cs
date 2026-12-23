@@ -44,6 +44,14 @@ public sealed record EncounterRules(
 
     public static bool IsPreset(string name) => Presets.ContainsKey(name);
 
+    public static IReadOnlyCollection<string> PresetNames => Presets.Keys;
+
+    /// <summary>The rules a preset name stands for. No name, or an unknown one, is a normal fight.</summary>
+    public static EncounterRules ForPreset(string? name)
+    {
+        return !string.IsNullOrEmpty(name) && Presets.TryGetValue(name, out var rules) ? rules : Normal;
+    }
+
     public static EncounterRules For(Entity? mob)
     {
         if (mob == null || mob.Type != EntityTypes.Npc)

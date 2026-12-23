@@ -100,4 +100,13 @@ public class ItemGranterTests
         outcome.Should().Be(GrantOutcome.Carried);
         _holder.Contents.Should().ContainSingle();
     }
+
+    [Fact]
+    public void WouldFitAll_AddsTheWeightsUp()
+    {
+        _holder.SetProperty(InventoryProperties.MaxCarryWeight, 5);
+
+        Granter.WouldFitAll(_holder, ["village:hoop"]).Should().BeTrue();
+        Granter.WouldFitAll(_holder, ["village:hoop", "village:hoop"]).Should().BeFalse();
+    }
 }

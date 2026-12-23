@@ -18,6 +18,12 @@ public class QuestValidatorTests
         public bool RoomExists(string id) => Rooms.Contains(id);
         public bool AbilityExists(string id) => Abilities.Contains(id);
         public bool ClassExists(string id) => Classes.Contains(id);
+
+        public HashSet<string> Tracks { get; } = ["combat", "main"];
+        public Dictionary<string, string> Encounters { get; } = new() { ["village:dummy"] = "drill" };
+
+        public bool TrackExists(string name) => Tracks.Contains(name);
+        public string? MobEncounter(string id) => Encounters.GetValueOrDefault(id);
     }
 
     private readonly QuestBench _bench = new();
@@ -52,7 +58,7 @@ public class QuestValidatorTests
             new QuestObjective { Id = "walk", Type = "visit", Target = "village:mill" },
             new QuestObjective { Id = "act", Type = "act", Verb = "rub stone", Room = "village:mill" },
             new QuestObjective { Id = "spar", Type = "drill", Npc = "village:dummy" },
-            new QuestObjective { Id = "bash", Type = "use", Ability = "bash", On = "village:dummy" });
+            new QuestObjective { Id = "bash", Type = "use", Ability = "bash", On = "village:garrick" });
         quest.Giver = "village:garrick";
         quest.Offer = new QuestOffer { Say = "work", Tell = "'Mill cart threw a wheel.'" };
         quest.OnAccept = [QuestBench.Block("class", "fighter"), QuestBench.Block("learn", QuestBench.YamlMap(("kick", "65")))];
@@ -218,5 +224,134 @@ public class QuestValidatorTests
 
         act.Should().NotThrow();
         _problems.All.Should().ContainSingle();
+    }
+
+    private (List<string> Problems, IReadOnlyList<string> Warnings) Everything()
+    {
+        var validator = new QuestValidator(_bench.Quests, _bench.Choices, _bench.Lines, _bench.Rules, _catalog, _problems);
+        validator.Collect();
+        return (_problems.All.Select(p => p.Message).ToList(), validator.Warnings);
+    }
+
+    [Fact]
+    public void ExperienceAndLevels_MustNameARealTrack()
+    {
+        var quest = Quest("wheel");
+        quest.Rewards = new QuestReward { Xp = QuestBench.YamlMap(("combt", "105")) };
+        quest.Prereqs.Level = new Dictionary<string, int> { ["majic"] = 5 };
+        quest.Prereqs.If = QuestBench.Block("level", QuestBench.YamlMap(("stelth", "2")));
+
+        var problems = string.Join("\n", Problems());
+
+        problems.Should().Contain("combt").And.Contain("majic").And.Contain("stelth");
+    }
+
+    [Fact]
+    public void ABareNumber_NeedsTheDefaultTrackToExist()
+    {
+        _catalog.Tracks.Remove("main");
+        var quest = Quest("wheel");
+        quest.Rewards = new QuestReward { Xp = "100" };
+        quest.Prereqs.MinLevel = 3;
+
+        var problems = Problems();
+
+        problems.Should().HaveCount(2).And.OnlyContain(p => p.Contains("main"));
+    }
+
+    [Fact]
+    public void RewardExperience_ThatIsNotANumber_IsAProblem()
+    {
+        Quest("wheel").Rewards = new QuestReward { Xp = QuestBench.YamlMap(("combat", "lots")) };
+
+        Problems().Should().ContainSingle().Which.Should().Contain("xp");
+    }
+
+    [Fact]
+    public void OlderObjectiveTypes_NeedTheirTarget()
+    {
+        Quest("wheel",
+            new QuestObjective { Id = "a", Type = "kill" },
+            new QuestObjective { Id = "b", Type = "collect" },
+            new QuestObjective { Id = "c", Type = "visit" },
+            new QuestObjective { Id = "d", Type = "deliver", Target = "village:hoop" },
+            new QuestObjective { Id = "e", Type = "deliver", Npc = "village:garrick" });
+
+        Problems().Should().HaveCount(5);
+    }
+
+    [Fact]
+    public void ObjectiveIds_MustBeUniqueWithinAStage()
+    {
+        Quest("wheel", QuestBench.Milestone("step"), QuestBench.Milestone("other"), QuestBench.Milestone("step"));
+
+        Problems().Should().ContainSingle().Which.Should().Contain("more than one objective 'step'");
+    }
+
+    [Fact]
+    public void AMilestone_HappensOnce()
+    {
+        Quest("wheel", new QuestObjective { Id = "step", Type = "milestone", Count = 3 });
+
+        Problems().Should().ContainSingle().Which.Should().Contain("count");
+    }
+
+    [Fact]
+    public void AnOffer_NeedsAWordOrARoom()
+    {
+        var quest = Quest("wheel");
+        quest.Giver = "village:garrick";
+        quest.Offer = new QuestOffer { Tell = "'Mill cart threw a wheel.'" };
+
+        Problems().Should().ContainSingle().Which.Should().Contain("say").And.Contain("enter");
+    }
+
+    [Fact]
+    public void ADrill_NeedsADrillPartner_AndAnAbilityNeedsATargetThatTakesOne()
+    {
+        Quest("wheel",
+            new QuestObjective { Id = "spar", Type = "drill", Npc = "village:garrick" },
+            new QuestObjective { Id = "bash", Type = "use", Ability = "bash", On = "village:dummy" });
+
+        var problems = Problems();
+
+        problems.Should().HaveCount(2);
+        problems.Should().Contain(p => p.Contains("spar") && p.Contains("village:garrick") && p.Contains("drill"));
+        problems.Should().Contain(p => p.Contains("bash") && p.Contains("village:dummy"));
+    }
+
+    [Fact]
+    public void WaitingForAQuestToOpen_IsNotACycle()
+    {
+        // A opens while B is active. B finishes when A is done. Nothing waits on itself.
+        Quest("a").Prereqs.If = QuestBench.Block("quest", QuestBench.YamlMap(("b", "active")));
+        Quest("b", new QuestObjective { Id = "wait", Type = "check", If = QuestBench.Block("quest", QuestBench.YamlMap(("a", "done"))) });
+
+        Problems().Should().BeEmpty();
+    }
+
+    [Fact]
+    public void GrantsAPlayerCouldFarm_AreWarnings()
+    {
+        var wheel = Quest("wheel",
+            new QuestObjective { Id = "hoop", Type = "respond", Npc = "village:miller", Say = "wheel", Do = [QuestBench.Block("give_item", "hoop")] });
+        wheel.OnAccept = [QuestBench.Block("gold", "50")];
+
+        var (problems, warnings) = Everything();
+
+        problems.Should().BeEmpty();
+        warnings.Should().Contain(w => w.Contains("hoop") && w.Contains("if"));
+        warnings.Should().Contain(w => w.Contains("on_accept") && w.Contains("abandon"));
+    }
+
+    [Fact]
+    public void GuardedGrants_AndGrantsOnAQuestThatCannotBeDropped_AreQuiet()
+    {
+        var wheel = Quest("wheel",
+            new QuestObjective { Id = "hoop", Type = "respond", Npc = "village:miller", Say = "wheel", If = QuestBench.Block("lacks_item", "hoop"), Do = [QuestBench.Block("give_item", "hoop")] });
+        wheel.OnAccept = [QuestBench.Block("gold", "50")];
+        wheel.Abandonable = false;
+
+        Everything().Warnings.Should().BeEmpty();
     }
 }

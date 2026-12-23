@@ -272,4 +272,42 @@ public class QuestInteractionsTests
         _bench.Fakes.Items.Grants.Should().ContainSingle().Which.TemplateId.Should().Be("village:rubbing");
         _bench.Heard.Should().Contain("Charcoal takes the old letters.");
     }
+
+    [Fact]
+    public void AnNpcWalkingIn_OrSayingTheWord_StartsNothing()
+    {
+        var quest = Wheel();
+        quest.Offer = new QuestOffer { Say = "work", Enter = "village:mill" };
+        quest.OnAccept = [QuestBench.Block("give_item", "hoop")];
+        var hound = new Entity(EntityTypes.Npc, "a hound");
+        _bench.World.TrackEntity(hound);
+        _forge.AddEntity(hound);
+
+        _bench.Bus.Publish(new GameEvent
+        {
+            Type = "player.say",
+            Data = { ["playerId"] = hound.Id.ToString(), ["playerName"] = hound.Name, ["roomId"] = _forge.Id, ["text"] = "work" },
+        });
+        _mill.AddEntity(hound);
+        _bench.Bus.Publish(new GameEvent { Type = "player.moved", SourceEntityId = hound.Id, Data = { ["new_room_id"] = _mill.Id } });
+
+        hound.Contents.Should().BeEmpty();
+        _bench.States.Get(hound.Id).Should().BeNull();
+        _bench.Persistence.SaveCallCount.Should().Be(0);
+    }
+
+    [Fact]
+    public void EnteringARoom_WithAFullQuestLog_SaysSo()
+    {
+        _bench.Config.ActiveCap = 1;
+        _bench.Add(new QuestDefinition { Id = "village:other", Name = "other", Stages = [QuestBench.Stage("only", QuestBench.Milestone("step"))] });
+        _bench.Service.AcceptQuest(Player, "village:other");
+        var quest = Wheel();
+        quest.Offer = new QuestOffer { Enter = "village:mill" };
+
+        WalkTo(_mill);
+
+        _bench.Service.IsActive(Player.Id, quest.Id).Should().BeFalse();
+        _bench.Heard.Should().Contain("quest log is full");
+    }
 }

@@ -26,9 +26,10 @@ public sealed class EffectDefinition
 
     /// <summary>
     /// Returns a line for the player when this effect cannot apply right now, or null when it can.
-    /// Only asked for player-started transitions.
+    /// Only asked for player-started transitions. It is handed the argument of every use of
+    /// this effect in the list about to run, so two grants are judged together.
     /// </summary>
-    public Func<RuleContext, object?, string?>? Blocker { get; init; }
+    public Func<RuleContext, IReadOnlyList<object?>, string?>? Blocker { get; init; }
 }
 
 /// <summary>

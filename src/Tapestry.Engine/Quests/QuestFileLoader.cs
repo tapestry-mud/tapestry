@@ -153,6 +153,27 @@ public sealed class QuestFileLoader
     private QuestDefinition? LoadQuest(string file, string yaml, QuestPackInfo pack, string id, Action<string> problem)
     {
         var quest = Strict.Deserialize<QuestDefinition>(yaml);
+
+        // A key written with nothing after it parses as null. Treat it as left out.
+        quest.Prereqs ??= new QuestPrereqs();
+        quest.Prereqs.Level ??= new Dictionary<string, int>();
+        quest.Prereqs.QuestsCompleted ??= new List<string>();
+        quest.Prereqs.QuestsNotCompleted ??= new List<string>();
+        quest.OnAccept ??= new List<Dictionary<string, object?>>();
+        quest.Rewards ??= new QuestReward();
+        quest.Rewards.Items ??= new List<string>();
+        quest.Rewards.Do ??= new List<Dictionary<string, object?>>();
+        quest.Stages ??= new List<QuestStage>();
+        foreach (var stage in quest.Stages)
+        {
+            stage.Objectives ??= new List<QuestObjective>();
+            foreach (var objective in stage.Objectives)
+            {
+                objective.Do ??= new List<Dictionary<string, object?>>();
+                objective.Target ??= "";
+            }
+        }
+
         if (_quests.Get(id) is { } earlier && earlier.SourceFile != file)
         {
             problem($"quest '{id}' is already defined in {earlier.SourceFile}");

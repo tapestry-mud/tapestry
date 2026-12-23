@@ -97,8 +97,12 @@ public class QuestWatcherLessonTests
             Stages = [QuestBench.Stage("only", new QuestObjective { Id = "knows", Type = "check", If = QuestBench.Block("has_ability", "kick") })],
         });
         _bench.Lines.Register(new QuestLine { Id = "village:main", Chapters = ["village:ch1"] });
-        _bench.Fakes.Proficiency.Learn(Player.Id, "kick", 1);
 
+        _bench.Bus.Publish(new GameEvent { Type = "player.login", SourceEntityId = Player.Id });
+        _bench.Service.IsActive(Player.Id, "village:ch1").Should().BeTrue();
+
+        // The world changed while the player was away, with no event to say so.
+        _bench.Fakes.Proficiency.Learn(Player.Id, "kick", 1);
         _bench.Bus.Publish(new GameEvent { Type = "player.login", SourceEntityId = Player.Id });
 
         _bench.Service.IsCompleted(Player.Id, "village:ch1").Should().BeTrue();
@@ -117,6 +121,60 @@ public class QuestWatcherLessonTests
         _bench.Lines.Register(new QuestLine { Id = "village:main", Chapters = ["village:ch1"] });
 
         _bench.Bus.Publish(new GameEvent { Type = "character.created", SourceEntityId = Player.Id });
+
+        _bench.Service.IsActive(Player.Id, "village:ch1").Should().BeTrue();
+    }
+
+    [Fact]
+    public void Collect_CountsWhatThePlayerHolds_NotHowOftenTheyPickItUp()
+    {
+        _bench.Add(new QuestDefinition
+        {
+            Id = "village:pelts",
+            Name = "Pelts",
+            Stages = [QuestBench.Stage("only", new QuestObjective { Id = "pelts", Type = "collect", Target = "village:pelt", Count = 2 })],
+        });
+        _bench.Service.AcceptQuest(Player, "village:pelts");
+        var pelt = new Entity("item", "a pelt");
+        pelt.SetProperty(CommonProperties.TemplateId, "village:pelt");
+        Player.AddToContents(pelt);
+
+        void PickUp() => _bench.Bus.Publish(new GameEvent
+        {
+            Type = "entity.item.picked_up",
+            SourceEntityId = Player.Id,
+            TargetEntityId = pelt.Id,
+            Data = { ["templateId"] = "village:pelt" },
+        });
+        PickUp();
+        PickUp();
+
+        _bench.Service.IsCompleted(Player.Id, "village:pelts").Should().BeFalse();
+
+        var second = new Entity("item", "a pelt");
+        second.SetProperty(CommonProperties.TemplateId, "village:pelt");
+        Player.AddToContents(second);
+        PickUp();
+
+        _bench.Service.IsCompleted(Player.Id, "village:pelts").Should().BeTrue();
+    }
+
+    [Fact]
+    public void AChapterThatWasLocked_IsOfferedWhenItsRequirementComesTrue()
+    {
+        var chapter = _bench.Add(new QuestDefinition
+        {
+            Id = "village:ch1",
+            Name = "Chapter One",
+            Stages = [QuestBench.Stage("only", QuestBench.Milestone("reel"))],
+        });
+        chapter.Prereqs.If = QuestBench.Block("has_ability", "kick");
+        _bench.Lines.Register(new QuestLine { Id = "village:main", Chapters = ["village:ch1"] });
+        _bench.Bus.Publish(new GameEvent { Type = "player.login", SourceEntityId = Player.Id });
+        _bench.Service.IsActive(Player.Id, "village:ch1").Should().BeFalse();
+
+        _bench.Fakes.Proficiency.Learn(Player.Id, "kick", 1);
+        _bench.Bus.Publish(new GameEvent { Type = "progression.level.up", SourceEntityId = Player.Id });
 
         _bench.Service.IsActive(Player.Id, "village:ch1").Should().BeTrue();
     }

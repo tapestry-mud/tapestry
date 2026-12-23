@@ -461,4 +461,49 @@ public class QuestLineTests
 
         _bench.Service.IsActive(Player.Id, "village:next").Should().BeTrue();
     }
+
+    [Fact]
+    public void OnAccept_RunsExactlyOnce_EvenWhenAGrantFinishesAnotherQuest()
+    {
+        // The chapter's accept hands out a gift quest with no stages. That gift completes at
+        // once, completion offers the line again, and the chapter is not yet marked active.
+        var chapter = Simple("village:ch1");
+        chapter.OnAccept = [QuestBench.Block("xp", QuestBench.YamlMap(("combat", "10"))), QuestBench.Block("offer", "gift")];
+        _bench.Add(new QuestDefinition { Id = "village:gift", Name = "gift" });
+        _bench.Lines.Register(new QuestLine { Id = "village:main", Chapters = ["village:ch1"] });
+
+        _bench.Service.AcceptQuest(Player, "village:ch1").Should().Be(AcceptQuestResult.Accepted);
+
+        _bench.Fakes.Progression.Grants.Should().ContainSingle();
+        _bench.States.Get(Player.Id)!.Active.Count(q => q.QuestId == "village:ch1").Should().Be(1);
+    }
+
+    [Fact]
+    public void OnlyAPlayer_CanAcceptAQuest()
+    {
+        Simple("village:wheel").OnAccept = [QuestBench.Block("give_item", "hoop")];
+        var wolf = new Entity(EntityTypes.Npc, "a wolf");
+        _bench.World.TrackEntity(wolf);
+
+        _bench.Service.AcceptQuest(wolf, "village:wheel").Should().Be(AcceptQuestResult.PrereqNotMet);
+
+        wolf.Contents.Should().BeEmpty();
+        _bench.States.Get(wolf.Id).Should().BeNull();
+        _bench.Persistence.SaveCallCount.Should().Be(0);
+    }
+
+    [Fact]
+    public void AChoiceOption_CannotBeAbandoned_SoAPlayerCannotTakeTwo()
+    {
+        _bench.Choices.Register(new QuestChoice { Id = "village:trade" });
+        var fighter = Simple("village:fighter");
+        fighter.Choice = "village:trade";
+        Simple("village:hunter").Choice = "village:trade";
+        _bench.Service.AcceptQuest(Player, "village:fighter");
+
+        _bench.Service.AbandonQuest(Player.Id, "village:fighter");
+
+        _bench.Service.IsActive(Player.Id, "village:fighter").Should().BeTrue();
+        _bench.Service.AcceptQuest(Player, "village:hunter").Should().Be(AcceptQuestResult.ChoiceTaken);
+    }
 }

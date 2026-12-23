@@ -65,6 +65,9 @@ public class QuestInteractions
             .ToList();
     }
 
+    /// <summary>Said when an offer cannot land because the player holds too many quests.</summary>
+    public const string LogFull = "Your quest log is full. QUESTS ABANDON one first.";
+
     public bool HandleSay(Entity player, string text)
     {
         var word = Normalize(text);
@@ -113,6 +116,10 @@ public class QuestInteractions
             if (result == AcceptQuestResult.Refused)
             {
                 Tell(player, refusal);
+            }
+            else if (result == AcceptQuestResult.CapReached)
+            {
+                Tell(player, LogFull);
             }
         }
     }
@@ -169,7 +176,7 @@ public class QuestInteractions
                 }
                 else if (result == AcceptQuestResult.CapReached)
                 {
-                    Tell(player, "You have too many quests going. ABANDON one first.");
+                    Tell(player, LogFull);
                 }
                 return true;
 
@@ -281,6 +288,8 @@ public class QuestInteractions
         {
             id = parsed;
         }
-        return id == null ? null : _world.GetEntity(id.Value);
+        var entity = id == null ? null : _world.GetEntity(id.Value);
+        // Mobs move and speak through the same events. Quests are for players.
+        return entity?.Type == EntityTypes.Player ? entity : null;
     }
 }
