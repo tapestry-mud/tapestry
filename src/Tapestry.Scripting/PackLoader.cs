@@ -44,6 +44,11 @@ public class PackLoader : IPackManifestProvider
     private readonly RegistrationPolicy _registrationPolicy;
     private readonly RegistrationGate? _registrationGate;
     private readonly OracleTableRegistry _oracleRegistry;
+    private readonly QuestFileLoader _questFiles;
+    private readonly QuestBootProblems _questProblems;
+    private readonly QuestInteractions? _questInteractions;
+    private readonly CommandRegistry? _commandRegistry;
+    private readonly HashSet<string> _questVerbs = new(StringComparer.Ordinal);
     private readonly List<(string RoomId, string ItemId)> _pendingFixtures = new();
     private readonly Dictionary<string, string> _registeredEntityFiles = new();
 
@@ -66,8 +71,16 @@ public class PackLoader : IPackManifestProvider
                      LoadedPackNamespaces loadedNamespaces,
                      RegistrationPolicy registrationPolicy,
                      OracleTableRegistry oracleRegistry,
-                     RegistrationGate? registrationGate = null)
+                     RegistrationGate? registrationGate = null,
+                     QuestFileLoader? questFiles = null,
+                     QuestBootProblems? questProblems = null,
+                     QuestInteractions? questInteractions = null,
+                     CommandRegistry? commandRegistry = null)
     {
+        _questProblems = questProblems ?? new QuestBootProblems();
+        _questFiles = questFiles ?? new QuestFileLoader(questRegistry, new QuestChoiceRegistry(), new QuestLineRegistry(), _questProblems);
+        _questInteractions = questInteractions;
+        _commandRegistry = commandRegistry;
         _registrationGate = registrationGate;
         _world = world;
         _slotRegistry = slotRegistry;
@@ -250,26 +263,78 @@ public class PackLoader : IPackManifestProvider
 
         if (!string.IsNullOrEmpty(manifest.Content.Quests))
         {
-            LoadQuests(packDirectory, manifest.Content.Quests);
+            LoadQuests(packDirectory, manifest.Content.Quests, manifest);
         }
     }
 
-    private void LoadQuests(string packDir, string glob)
+    // A quest folder may hold the items, mobs, and rooms that exist only for that quest.
+    // Those load through their own globs, so the quest glob steps around them.
+    private static readonly string[] QuestFolderContent = ["**/items/**", "**/mobs/**", "**/rooms/**"];
+
+    private void LoadQuests(string packDir, string glob, PackManifest manifest)
     {
-        foreach (var file in MatchFiles(packDir, glob))
+        var packNamespace = PackNamespace(manifest.Name);
+        var pack = new QuestPackInfo(packDir, manifest.Name, packNamespace, manifest.Validation == "lenient");
+
+        foreach (var file in MatchFiles(packDir, glob, QuestFolderContent))
         {
+            var relative = Path.GetRelativePath(packDir, file).Replace('\\', '/');
+            var before = _questProblems.All.Count;
+            QuestDefinition? quest = null;
             try
             {
-                var yaml = File.ReadAllText(file);
-                var quest = YamlContentLoader.LoadQuest(yaml);
-                quest.PackDirectory = packDir;
-                _questRegistry.Register(quest);
-                _logger.LogDebug("  Quest: {Id}", quest.Id);
+                quest = _questFiles.LoadFile(relative, File.ReadAllText(file), pack);
             }
-            catch (Exception ex)
+            catch (IOException ex)
             {
-                _logger.LogWarning(ex, "Failed to load quest file: {File}", file);
+                _questProblems.Add(pack.Name, pack.Lenient, relative, "could not be read: " + ex.Message);
             }
+
+            // Problems stop a strict pack's boot later, in QuestValidator, with all of them listed.
+            foreach (var problem in _questProblems.All.Skip(before))
+            {
+                _logger.LogWarning("Quest file {File}: {Problem}", problem.File, problem.Message);
+            }
+
+            if (quest != null)
+            {
+                _logger.LogDebug("  Quest: {Id}", quest.Id);
+                RecordQuestVerbs(quest, packNamespace, relative);
+            }
+        }
+    }
+
+    // An act objective's verb ("rub stone") needs its first word to be a command. It goes
+    // through the registration seal like any pack command, so a clash is a located boot error.
+    private void RecordQuestVerbs(QuestDefinition quest, string packNamespace, string sourceFile)
+    {
+        if (_questInteractions == null || _commandRegistry == null)
+        {
+            return;
+        }
+
+        var interactions = _questInteractions;
+        var commands = _commandRegistry;
+        foreach (var objective in quest.Stages.SelectMany(stage => stage.Objectives).Where(o => o.Type == "act"))
+        {
+            var word = QuestInteractions.Normalize(objective.Verb).Split(' ')[0];
+            if (word.Length == 0 || !_questVerbs.Add(packNamespace + "/" + word))
+            {
+                continue;
+            }
+
+            _registrationPolicy.Record(new RegistrationCandidate(
+                Kind: "command",
+                Name: word,
+                Owner: packNamespace,
+                IsOverride: false,
+                Commit: () => commands.Register(
+                    word,
+                    actor => interactions.RunVerbCommand(actor.EntityId, actor.RawInput),
+                    packName: packNamespace,
+                    sourceFile: sourceFile),
+                SourceFile: sourceFile,
+                Line: 0));
         }
     }
 
@@ -636,10 +701,14 @@ public class PackLoader : IPackManifestProvider
         }
     }
 
-    private static IEnumerable<string> MatchFiles(string baseDir, string glob)
+    private static IEnumerable<string> MatchFiles(string baseDir, string glob, IEnumerable<string>? exclude = null)
     {
         var matcher = new Matcher();
         matcher.AddInclude(glob);
+        foreach (var pattern in exclude ?? [])
+        {
+            matcher.AddExclude(pattern);
+        }
         var result = matcher.GetResultsInFullPath(baseDir);
         return result.OrderBy(f => f);
     }

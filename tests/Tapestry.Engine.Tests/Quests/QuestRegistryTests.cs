@@ -42,7 +42,7 @@ public class QuestRegistryTests
         quest.Stages[0].Objectives.Should().HaveCount(1);
         quest.Stages[0].Objectives[0].Count.Should().Be(3);
         quest.Prereqs.MinLevel.Should().Be(1);
-        quest.Rewards.Xp.Should().Be(100);
+        quest.Rewards.TotalXp().Should().Be(100);
     }
 
     [Fact]

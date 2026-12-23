@@ -1,9 +1,12 @@
 using Jint.Native;
 using Jint.Native.Object;
 using Jint.Runtime;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 using Tapestry.Engine;
 using Tapestry.Engine.Quests;
 using Tapestry.Engine.Registration;
+using Tapestry.Engine.Rules;
 using JintEngine = Jint.Engine;
 
 namespace Tapestry.Scripting.Modules;
@@ -16,11 +19,15 @@ public class QuestModule : IJintApiModule
     private readonly QuestScriptLoader _scriptLoader;
     private readonly QuestMarkerService _questMarkerService;
     private readonly RegistrationPolicy _registrationPolicy;
+    private readonly RuleRegistry _rules;
+    private readonly ILogger<QuestModule> _logger;
 
     public string Namespace => "quests";
 
-    public QuestModule(QuestService questService, QuestRegistry questRegistry, World world, QuestScriptLoader scriptLoader, QuestMarkerService questMarkerService, RegistrationPolicy registrationPolicy)
+    public QuestModule(QuestService questService, QuestRegistry questRegistry, World world, QuestScriptLoader scriptLoader, QuestMarkerService questMarkerService, RegistrationPolicy registrationPolicy, RuleRegistry rules, ILogger<QuestModule>? logger = null)
     {
+        _rules = rules;
+        _logger = logger ?? NullLogger<QuestModule>.Instance;
         _questService = questService;
         _questRegistry = questRegistry;
         _world = world;
@@ -197,10 +204,77 @@ public class QuestModule : IJintApiModule
                 return _questMarkerService.HasQuestMarker(id, templateId);
             }),
 
-            registerObjectiveType = new Action<string, object>((type, handler) =>
+            // "unknown", "locked", "open", "active", "done", or "closed".
+            getStatus = new Func<string, string, string>((entityIdStr, questId) =>
             {
-                // Placeholder for custom objective type registration.
-                // Full integration requires QuestObjectiveWatcher wiring; no-op for now.
+                var player = Guid.TryParse(entityIdStr, out var id) ? _world.GetEntity(id) : null;
+                return player == null ? "unknown" : StatusWord(_questService.GetStatus(player, questId));
+            }),
+
+            // Every option of a pick-one choice, with where it stands for this player.
+            getChoice = new Func<string, string, object[]>((entityIdStr, choiceId) =>
+            {
+                var player = Guid.TryParse(entityIdStr, out var id) ? _world.GetEntity(id) : null;
+                if (player == null)
+                {
+                    return [];
+                }
+                return _questService.GetChoice(player, choiceId)
+                    .Select(option => (object)new
+                    {
+                        id = option.Quest.Id,
+                        name = option.Quest.Name,
+                        giver = option.Quest.Giver,
+                        say = option.Quest.Offer?.Say,
+                        status = StatusWord(option.Status),
+                    })
+                    .ToArray();
+            }),
+
+            // registerCheck(name, (entityId, argument) => boolean [, { override: true }])
+            // Adds a word quest files can use in an if: block. The argument is the YAML value
+            // written beside the word.
+            registerCheck = new Action<JsValue, JsValue, JsValue>((nameArg, handler, options) =>
+            {
+                var name = nameArg.ToString();
+                var packName = engine.CurrentPackOwner();
+                _registrationPolicy.Record(new RegistrationCandidate(
+                    Kind: "quest-check",
+                    Name: name,
+                    Owner: packName,
+                    IsOverride: IsOverride(options),
+                    Commit: () => _rules.RegisterCheck(
+                        name,
+                        (context, argument) =>
+                        {
+                            var result = CallRule(engine, handler, "check", name, context, argument);
+                            return result != null && result.Type == Types.Boolean && (bool)result.ToObject()!;
+                        },
+                        replace: true),
+                    SourceFile: engine.CurrentSourceFile(),
+                    Line: 0));
+            }),
+
+            // registerEffect(name, (entityId, argument) => void [, { override: true }])
+            // Adds a word quest files can use in on_accept, do:, and rewards.
+            registerEffect = new Action<JsValue, JsValue, JsValue>((nameArg, handler, options) =>
+            {
+                var name = nameArg.ToString();
+                var packName = engine.CurrentPackOwner();
+                _registrationPolicy.Record(new RegistrationCandidate(
+                    Kind: "quest-effect",
+                    Name: name,
+                    Owner: packName,
+                    IsOverride: IsOverride(options),
+                    Commit: () => _rules.RegisterEffect(
+                        name,
+                        new EffectDefinition
+                        {
+                            Apply = (context, argument, mode) => CallRule(engine, handler, "effect", name, context, argument),
+                        },
+                        replace: true),
+                    SourceFile: engine.CurrentSourceFile(),
+                    Line: 0));
             }),
 
             registerScript = new Action<string, JsValue>((questId, hooksObj) =>
@@ -236,5 +310,64 @@ public class QuestModule : IJintApiModule
                     Line: 0));
             }),
         };
+    }
+
+    private static string StatusWord(QuestStatus status) => status.ToString().ToLowerInvariant();
+
+    private static bool IsOverride(JsValue options)
+    {
+        if (options is not ObjectInstance instance)
+        {
+            return false;
+        }
+        var value = instance.Get("override");
+        return value.Type == Types.Boolean && (bool)value.ToObject()!;
+    }
+
+    // A pack check that throws must read as "no", and a pack effect that throws must not
+    // take the quest transition down with it.
+    private JsValue? CallRule(JintEngine engine, JsValue handler, string kind, string name, RuleContext context, object? argument)
+    {
+        try
+        {
+            return engine.Invoke(handler, context.Player.Id.ToString(), ToJs(engine, argument), context.PackNamespace ?? "");
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Quest {Kind} '{Name}' threw", kind, name);
+            return null;
+        }
+    }
+
+    // YAML hands over dictionaries keyed by object. Script wants plain objects and arrays.
+    private static JsValue ToJs(JintEngine engine, object? argument)
+    {
+        if (argument == null)
+        {
+            return JsValue.Null;
+        }
+        var json = System.Text.Json.JsonSerializer.Serialize(Plain(argument));
+        return new Jint.Native.Json.JsonParser(engine).Parse(json);
+    }
+
+    private static object? Plain(object? value)
+    {
+        switch (value)
+        {
+            case null:
+            case string:
+                return value;
+            case System.Collections.IDictionary dictionary:
+                var map = new Dictionary<string, object?>();
+                foreach (System.Collections.DictionaryEntry entry in dictionary)
+                {
+                    map[entry.Key.ToString() ?? ""] = Plain(entry.Value);
+                }
+                return map;
+            case System.Collections.IEnumerable sequence:
+                return sequence.Cast<object?>().Select(Plain).ToList();
+            default:
+                return value;
+        }
     }
 }

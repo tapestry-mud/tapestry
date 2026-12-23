@@ -1,3 +1,5 @@
+using YamlDotNet.Serialization;
+
 namespace Tapestry.Engine.Quests;
 
 public class QuestObjective
@@ -8,4 +10,25 @@ public class QuestObjective
     public string? Npc { get; set; }
     public int Count { get; set; } = 1;
     public string Description { get; set; } = "";
+
+    /// <summary>respond: the word the player says to <see cref="Npc"/>.</summary>
+    public string? Say { get; set; }
+
+    /// <summary>act: the command the player types in <see cref="Room"/>, such as "rub stone".</summary>
+    public string? Verb { get; set; }
+
+    /// <summary>act: the room the verb works in.</summary>
+    public string? Room { get; set; }
+
+    /// <summary>use: the ability that must be used.</summary>
+    public string? Ability { get; set; }
+
+    /// <summary>use: template the ability must be used on. Any target when absent.</summary>
+    public string? On { get; set; }
+
+    /// <summary>check: the block that must pass. respond and act: a gate on the trigger.</summary>
+    public Dictionary<string, object?>? If { get; set; }
+
+    /// <summary>respond and act: effects run when the trigger fires.</summary>
+    public List<Dictionary<string, object?>> Do { get; set; } = new();
 }

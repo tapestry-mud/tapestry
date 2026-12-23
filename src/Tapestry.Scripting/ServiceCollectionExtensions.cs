@@ -79,6 +79,8 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<IJintApiModule, PacksModule>();
         services.AddSingleton<QuestScriptLoader>();
         services.AddSingleton<IQuestScriptLoader>(sp => sp.GetRequiredService<QuestScriptLoader>());
+        // Quests grant classes the same way classes.setClass does.
+        services.AddSingleton<Tapestry.Engine.Rules.IClassAssigner, ClassAssigner>();
         services.AddSingleton<QuestModule>();
         services.AddSingleton<IJintApiModule>(sp => sp.GetRequiredService<QuestModule>());
         services.AddSingleton<IJintApiModule, WatchModule>();

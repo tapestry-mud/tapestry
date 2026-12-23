@@ -36,6 +36,7 @@ public class GameLoopService : IHostedService
     private readonly SpawnManager _spawns;
     private readonly AbilityCommandBridge _abilityCommandBridge;
     private readonly Tapestry.Scripting.PackValidator _packValidator;
+    private readonly Tapestry.Engine.Quests.QuestValidator _questValidator;
     private readonly Modules.PlayerInitModule _playerInit;
     private readonly ThemeRegistry _themeRegistry;
     private Task? _runTask;
@@ -64,6 +65,7 @@ public class GameLoopService : IHostedService
         SpawnManager spawns,
         AbilityCommandBridge abilityCommandBridge,
         Tapestry.Scripting.PackValidator packValidator,
+        Tapestry.Engine.Quests.QuestValidator questValidator,
         Modules.PlayerInitModule playerInit,
         ThemeRegistry themeRegistry)
     {
@@ -90,6 +92,7 @@ public class GameLoopService : IHostedService
         _spawns = spawns;
         _abilityCommandBridge = abilityCommandBridge;
         _packValidator = packValidator;
+        _questValidator = questValidator;
         _playerInit = playerInit;
         _themeRegistry = themeRegistry;
 
@@ -322,6 +325,10 @@ public class GameLoopService : IHostedService
         // Pack validation AFTER the seal for the same reason: its mob ability/battlecommand
         // checks read the now-committed ability and command registries.
         _packValidator.Validate();
+        // Quest references AFTER the seal too: a quest names abilities, classes, items, and
+        // NPCs, and those registries only commit at Resolve(). A strict pack whose quest points
+        // at something missing stops the boot here, with every problem listed.
+        _questValidator.Validate();
         // Help resolves AFTER commands (help shadows commands): validate command-shadowing
         // authority against the now-committed registry, then auto-gen fills only the gaps.
         _helpSeal.Seal();

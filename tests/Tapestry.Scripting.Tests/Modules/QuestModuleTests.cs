@@ -57,6 +57,74 @@ public class QuestModuleTests
         };
 
     [Fact]
+    public void GetStatus_ReportsWhereAQuestStands()
+    {
+        var (rt, world, registry) = BuildRuntime();
+        registry.RegisterForTest(MakeQuest("test-status"));
+        var player = new Entity("player", "Asker");
+        world.TrackEntity(player);
+        var call = $"tapestry.quests.getStatus('{player.Id}', 'test-status')";
+
+        EsmTest.Eval(rt, call).Should().Be("open");
+        EsmTest.Eval(rt, $"tapestry.quests.offer('{player.Id}', 'test-status')");
+        EsmTest.Eval(rt, call).Should().Be("active");
+        EsmTest.Eval(rt, call.Replace("test-status", "no-such-quest")).Should().Be("unknown");
+    }
+
+    [Fact]
+    public void GetChoice_ListsOptionsWithTheirState()
+    {
+        var (rt, world, registry) = BuildRuntime();
+        foreach (var id in new[] { "fighter", "hunter" })
+        {
+            var option = MakeQuest(id);
+            option.Choice = "trade";
+            registry.RegisterForTest(option);
+        }
+        var player = new Entity("player", "Chooser");
+        world.TrackEntity(player);
+        EsmTest.Eval(rt, $"tapestry.quests.offer('{player.Id}', 'fighter')");
+
+        var summary = EsmTest.Eval(rt,
+            $"tapestry.quests.getChoice('{player.Id}', 'trade').map(o => o.id + '=' + o.status).sort().join(',')");
+
+        summary.Should().Be("fighter=active,hunter=closed");
+    }
+
+    [Fact]
+    public void RegisterCheck_AddsAPackCheck_ThatReceivesItsYamlArgument()
+    {
+        var (rt, world, _, provider) = BuildRuntimeFull();
+        var player = new Entity("player", "Checker");
+        world.TrackEntity(player);
+        EsmTest.Eval(rt, "tapestry.quests.registerCheck('name_is', (entityId, arg) => tapestry.world.getEntity(entityId).name === arg.name)");
+        provider.GetRequiredService<Tapestry.Engine.Registration.RegistrationPolicy>().Resolve();
+        var rules = provider.GetRequiredService<Tapestry.Engine.Rules.RuleEngine>();
+        var context = new Tapestry.Engine.Rules.RuleContext(player);
+
+        Dictionary<string, object?> Block(string name) =>
+            new() { ["name_is"] = new Dictionary<object, object> { ["name"] = name } };
+
+        rules.Passes(context, Block("Checker")).Should().BeTrue();
+        rules.Passes(context, Block("Somebody")).Should().BeFalse();
+    }
+
+    [Fact]
+    public void RegisterEffect_AddsAPackEffect()
+    {
+        var (rt, world, _, provider) = BuildRuntimeFull();
+        var player = new Entity("player", "Doer");
+        world.TrackEntity(player);
+        EsmTest.Eval(rt, "tapestry.quests.registerEffect('mark', (entityId, arg) => tapestry.world.setProperty(entityId, 'marked', arg))");
+        provider.GetRequiredService<Tapestry.Engine.Registration.RegistrationPolicy>().Resolve();
+        var rules = provider.GetRequiredService<Tapestry.Engine.Rules.RuleEngine>();
+
+        rules.Run(new Tapestry.Engine.Rules.RuleContext(player), [new Dictionary<string, object?> { ["mark"] = "yes" }], Tapestry.Engine.Rules.EffectMode.Overflow);
+
+        player.GetProperty<string>("marked").Should().Be("yes");
+    }
+
+    [Fact]
     public void RecordMilestone_OnlyCreditsActiveStoryGoalsOnce()
     {
         var (rt, world, registry) = BuildRuntime();

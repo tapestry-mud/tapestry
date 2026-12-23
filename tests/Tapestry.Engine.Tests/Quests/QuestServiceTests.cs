@@ -397,7 +397,7 @@ internal class FakeQuestRewardDispatcher : IQuestRewardDispatcher
     public QuestReward? LastRewards { get; private set; }
     public Entity? LastPlayer { get; private set; }
 
-    public void Dispatch(Entity player, QuestReward? rewards)
+    public void Dispatch(Entity player, QuestReward? rewards, string? packNamespace = null)
     {
         DispatchCallCount++;
         LastPlayer = player;

@@ -22,6 +22,13 @@ public interface IQuestCurrencyService
 public interface IQuestProficiencyService
 {
     void Learn(Guid entityId, string abilityId, int initialProficiency = 1);
+
+    /// <summary>Null when the ability is not known.</summary>
+    int? GetProficiency(Guid entityId, string abilityId);
+
+    void SetProficiency(Guid entityId, string abilityId, int value);
+
+    void SetCap(Guid entityId, string abilityId, int capValue);
 }
 
 /// <summary>

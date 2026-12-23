@@ -31,6 +31,71 @@ public class QuestObjectiveWatcher
         _eventBus.Subscribe("entity.item.picked_up", OnItemPickedUp);
         _eventBus.Subscribe("entity.item.given", OnItemGiven);
         _eventBus.Subscribe("player.moved", OnPlayerMoved);
+        _eventBus.Subscribe("ability.used", OnAbilityUsed);
+        _eventBus.Subscribe("combat.drill.finished", OnDrillFinished);
+        _eventBus.Subscribe("player.login", OnPlayerLogin);
+
+        // Check objectives read the world, so they are looked at again whenever the world
+        // changes for one player. Nothing here runs on a timer.
+        foreach (var change in StateChanges)
+        {
+            _eventBus.Subscribe(change, OnStateChanged);
+        }
+    }
+
+    private static readonly string[] StateChanges =
+    [
+        "progression.level.up",
+        "entity.item.picked_up",
+        "entity.item.given",
+        "entity.item.dropped",
+        "ability.used",
+        "combat.drill.finished",
+        "player.moved",
+    ];
+
+    private void OnStateChanged(GameEvent evt)
+    {
+        var player = evt.SourceEntityId == null ? null : _world.GetEntity(evt.SourceEntityId.Value);
+        if (player != null && _stateRepo.Get(player.Id)?.Active.Count > 0)
+        {
+            _questService.ReevaluateChecks(player);
+        }
+    }
+
+    // Runs after quest persistence has restored the player's saved quests.
+    private void OnPlayerLogin(GameEvent evt)
+    {
+        var player = evt.SourceEntityId == null ? null : _world.GetEntity(evt.SourceEntityId.Value);
+        if (player == null)
+        {
+            return;
+        }
+        _questService.AdvanceLines(player);
+        _questService.ReevaluateChecks(player);
+    }
+
+    private void OnAbilityUsed(GameEvent evt)
+    {
+        if (evt.SourceEntityId == null) { return; }
+        if (!evt.Data.TryGetValue("abilityId", out var id) || id is not string abilityId) { return; }
+
+        var targetTemplateId = evt.TargetEntityId == null
+            ? null
+            : _world.GetEntity(evt.TargetEntityId.Value)?.GetProperty<string>(CommonProperties.TemplateId);
+        AdvanceMatchingObjectives(
+            evt.SourceEntityId.Value,
+            "use",
+            obj => obj.Ability == abilityId && (string.IsNullOrEmpty(obj.On) || obj.On == targetTemplateId));
+    }
+
+    private void OnDrillFinished(GameEvent evt)
+    {
+        if (evt.SourceEntityId == null) { return; }
+        if (!evt.Data.TryGetValue("success", out var success) || success is not true) { return; }
+        if (!evt.Data.TryGetValue("templateId", out var id) || id is not string templateId) { return; }
+
+        AdvanceMatchingObjectives(evt.SourceEntityId.Value, "drill", obj => obj.Npc == templateId);
     }
 
     private void OnMobKilled(GameEvent evt)

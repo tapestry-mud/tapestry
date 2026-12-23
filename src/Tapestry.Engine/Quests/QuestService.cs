@@ -1,8 +1,8 @@
 using System.Collections.Generic;
 using System.Linq;
+using Tapestry.Engine.Rules;
 using Tapestry.Engine.Text;
 using Tapestry.Engine.Ui;
-using Tapestry.Engine.Progression;
 using Tapestry.Shared;
 
 namespace Tapestry.Engine.Quests;
@@ -15,10 +15,41 @@ public enum AcceptQuestResult
     PrereqNotMet,
     CapReached,
     NotFound,
+
+    /// <summary>The quest is one option of a choice and a different option was taken.</summary>
+    ChoiceTaken,
+
+    /// <summary>An accept grant could not apply, such as an item that will not fit. Nothing changed.</summary>
+    Refused,
 }
+
+/// <summary>Where a quest stands for one player. Only Active and Done are stored; the rest are worked out.</summary>
+public enum QuestStatus
+{
+    Unknown,
+    Locked,
+    Open,
+    Active,
+    Done,
+    Closed,
+}
+
+public enum TriggerOutcome
+{
+    /// <summary>Not this player's current objective, or its condition did not pass.</summary>
+    NoMatch,
+    Fired,
+
+    /// <summary>Its effects could not apply. Nothing changed.</summary>
+    Refused,
+}
+
+public sealed record QuestChoiceOption(QuestDefinition Quest, QuestStatus Status);
 
 public class QuestService
 {
+    private const int MaxCheckPasses = 32;
+
     private readonly QuestRegistry _registry;
     private readonly QuestStateRepository _stateRepo;
     private readonly EventBus _eventBus;
@@ -28,9 +59,17 @@ public class QuestService
     private readonly IQuestPersistence _persistence;
     private readonly PanelRenderer _panels;
     private readonly OutputWidthService? _widths;
+    private readonly RuleEngine? _rules;
+    private readonly World? _world;
+    private readonly QuestChoiceRegistry? _choices;
+    private readonly QuestLineRegistry? _lines;
 
-    // Tracks player entities by ID so AdvanceObjective/AbandonQuest can resolve them.
+    // Fallback for callers built without a World. With one, players are always looked up live,
+    // so a quest restored from a save pays out exactly like one accepted this session.
     private readonly Dictionary<Guid, Entity> _playerCache = new();
+
+    private readonly HashSet<Guid> _checking = new();
+    private readonly HashSet<Guid> _recheck = new();
 
     public QuestService(
         QuestRegistry registry,
@@ -41,7 +80,11 @@ public class QuestService
         IQuestRewardDispatcher rewards,
         IQuestPersistence persistence,
         PanelRenderer? panels = null,
-        OutputWidthService? widths = null)
+        OutputWidthService? widths = null,
+        RuleEngine? rules = null,
+        World? world = null,
+        QuestChoiceRegistry? choices = null,
+        QuestLineRegistry? lines = null)
     {
         _registry = registry;
         _stateRepo = stateRepo;
@@ -52,10 +95,27 @@ public class QuestService
         _persistence = persistence;
         _panels = panels ?? new PanelRenderer();
         _widths = widths;
+        _rules = rules;
+        _world = world;
+        _choices = choices;
+        _lines = lines;
+
+        if (_rules != null)
+        {
+            RegisterQuestRules(_rules.Registry);
+        }
     }
 
     public AcceptQuestResult AcceptQuest(Entity player, string questId, bool silent = false)
     {
+        return TryAccept(player, questId, out _, silent);
+    }
+
+    /// <param name="refusal">A line for the player when the result is Refused.</param>
+    /// <param name="tell">Text sent ahead of the accept grants, such as the giver's offer line.</param>
+    public AcceptQuestResult TryAccept(Entity player, string questId, out string? refusal, bool silent = false, object? tell = null)
+    {
+        refusal = null;
         var def = _registry.Get(questId);
         if (def == null)
         {
@@ -74,17 +134,22 @@ public class QuestService
             return AcceptQuestResult.AlreadyCompleted;
         }
 
-        if (!CheckPrereqs(player, def.Prereqs, state))
+        if (IsClosedByChoice(state, def))
+        {
+            return AcceptQuestResult.ChoiceTaken;
+        }
+
+        if (!CheckPrereqs(player, def, state))
         {
             return AcceptQuestResult.PrereqNotMet;
         }
 
-        if (def.Abandonable)
+        if (IsAbandonable(def))
         {
             var abandonableActive = state.Active.Count(q =>
             {
                 var d = _registry.Get(q.QuestId);
-                return d == null || d.Abandonable;
+                return d == null || IsAbandonable(d);
             });
             if (abandonableActive >= _config.ActiveCap)
             {
@@ -94,18 +159,34 @@ public class QuestService
         // Non-abandonable quests always bypass the cap -- no branch needed.
 
         _playerCache[player.Id] = player;
+        var context = new RuleContext(player, def.PackNamespace);
+
+        // The player started this, so a grant that cannot land refuses the whole accept.
+        var effects = new List<Dictionary<string, object?>>();
+        if (tell != null)
+        {
+            effects.Add(new Dictionary<string, object?> { ["tell"] = tell });
+        }
+        effects.AddRange(def.OnAccept);
+        if (_rules != null && !_rules.TryRun(context, effects, out refusal))
+        {
+            return AcceptQuestResult.Refused;
+        }
+
+        if (def.Stages.Count == 0)
+        {
+            // Nothing to do but take it: accepting is finishing.
+            CompleteQuest(player.Id, questId, state, null, def);
+            ReevaluateChecks(player);
+            return AcceptQuestResult.Accepted;
+        }
 
         var stage = def.Stages[0];
         var active = new ActiveQuest
         {
             QuestId = questId,
             StageIndex = 0,
-            Objectives = stage.Objectives.Select(o => new QuestObjectiveState
-            {
-                ObjectiveId = o.Id,
-                Current = 0,
-                Required = o.Count,
-            }).ToList(),
+            Objectives = NewObjectives(stage),
         };
 
         state.Active.Add(active);
@@ -138,7 +219,9 @@ public class QuestService
             Data = eventData,
         });
 
+        TellStage(context, stage);
         _persistence.Save(player.Name, state);
+        ReevaluateChecks(player);
 
         return AcceptQuestResult.Accepted;
     }
@@ -158,10 +241,45 @@ public class QuestService
             return false;
         }
 
-        // A restored quest may have been accepted in a different server session.
         _playerCache[player.Id] = player;
         AdvanceObjective(player.Id, questId, objectiveId, 1);
         return true;
+    }
+
+    /// <summary>
+    /// Fires a respond or act objective the player just triggered: its condition, then its
+    /// effects, all or none. Keeps working after the objective is complete for as long as its
+    /// stage is current, so a lost errand item can be fetched again.
+    /// </summary>
+    public TriggerOutcome FireTrigger(Entity player, string questId, string objectiveId, out string? refusal)
+    {
+        refusal = null;
+        var def = _registry.Get(questId);
+        var active = _stateRepo.Get(player.Id)?.Active.FirstOrDefault(q => q.QuestId == questId);
+        var objective = active == null
+            ? null
+            : def?.Stages.ElementAtOrDefault(active.StageIndex)?.Objectives.FirstOrDefault(o => o.Id == objectiveId);
+        if (def == null || objective == null)
+        {
+            return TriggerOutcome.NoMatch;
+        }
+
+        _playerCache[player.Id] = player;
+        var context = new RuleContext(player, def.PackNamespace);
+        if (_rules != null)
+        {
+            if (!_rules.Passes(context, objective.If))
+            {
+                return TriggerOutcome.NoMatch;
+            }
+            if (!_rules.TryRun(context, objective.Do, out refusal))
+            {
+                return TriggerOutcome.Refused;
+            }
+        }
+
+        AdvanceObjective(player.Id, questId, objectiveId, 1);
+        return TriggerOutcome.Fired;
     }
 
     public void AdvanceObjective(Guid playerId, string questId, string objectiveId, int amount)
@@ -219,6 +337,12 @@ public class QuestService
         {
             CompleteQuest(playerId, questId, state, active, def);
         }
+
+        var player = ResolvePlayer(playerId);
+        if (player != null)
+        {
+            ReevaluateChecks(player);
+        }
     }
 
     public void AdvanceMatchingObjectives(
@@ -235,12 +359,12 @@ public class QuestService
         foreach (var active in state.Active.ToList())
         {
             var def = _registry.Get(active.QuestId);
-            if (def == null)
+            var stage = def?.Stages.ElementAtOrDefault(active.StageIndex);
+            if (def == null || stage == null)
             {
                 continue;
             }
 
-            var stage = def.Stages[active.StageIndex];
             foreach (var objDef in stage.Objectives)
             {
                 if (objDef.Type != objectiveType)
@@ -258,10 +382,99 @@ public class QuestService
         }
     }
 
+    /// <summary>
+    /// Completes every check objective whose block now passes. Called after anything that
+    /// changes what a check can read. Never polled.
+    /// </summary>
+    public void ReevaluateChecks(Entity player)
+    {
+        if (_rules == null)
+        {
+            return;
+        }
+
+        // Completing a check can complete a quest, which can satisfy another check.
+        // A nested call asks the outer loop for one more pass.
+        if (!_checking.Add(player.Id))
+        {
+            _recheck.Add(player.Id);
+            return;
+        }
+
+        try
+        {
+            _playerCache[player.Id] = player;
+            for (var pass = 0; pass < MaxCheckPasses; pass++)
+            {
+                _recheck.Remove(player.Id);
+                var advanced = false;
+                var state = _stateRepo.Get(player.Id);
+                if (state == null)
+                {
+                    return;
+                }
+
+                foreach (var active in state.Active.ToList())
+                {
+                    var def = _registry.Get(active.QuestId);
+                    var stage = def?.Stages.ElementAtOrDefault(active.StageIndex);
+                    if (def == null || stage == null)
+                    {
+                        continue;
+                    }
+
+                    var context = new RuleContext(player, def.PackNamespace);
+                    foreach (var objective in stage.Objectives.Where(o => o.Type == "check"))
+                    {
+                        var progress = active.Objectives.FirstOrDefault(o => o.ObjectiveId == objective.Id);
+                        if (progress == null || progress.Complete || !_rules.Passes(context, objective.If))
+                        {
+                            continue;
+                        }
+                        AdvanceObjective(player.Id, def.Id, objective.Id, progress.Required);
+                        advanced = true;
+                    }
+                }
+
+                if (!advanced && !_recheck.Contains(player.Id))
+                {
+                    return;
+                }
+            }
+        }
+        finally
+        {
+            _checking.Remove(player.Id);
+            _recheck.Remove(player.Id);
+        }
+    }
+
+    /// <summary>
+    /// Offers each line's first unfinished chapter. A chapter whose prereqs are not met yet
+    /// simply waits for the next call.
+    /// </summary>
+    public void AdvanceLines(Entity player)
+    {
+        if (_lines == null)
+        {
+            return;
+        }
+
+        var state = _stateRepo.GetOrCreate(player.Id);
+        foreach (var line in _lines.All())
+        {
+            var next = line.Chapters.FirstOrDefault(chapter => !state.Completed.Contains(chapter));
+            if (next != null && state.Active.All(q => q.QuestId != next))
+            {
+                TryAccept(player, next, out _);
+            }
+        }
+    }
+
     public void AbandonQuest(Guid playerId, string questId)
     {
         var def = _registry.Get(questId);
-        if (def == null || !def.Abandonable)
+        if (def == null || !IsAbandonable(def))
         {
             return;
         }
@@ -292,16 +505,185 @@ public class QuestService
 
     public QuestState? GetState(Guid playerId) => _stateRepo.Get(playerId);
 
-    private void AdvanceStage(ActiveQuest active, QuestDefinition def, int nextStageIndex, Guid playerId)
+    /// <summary>A chapter of a line cannot be dropped, whatever its file says.</summary>
+    public bool IsAbandonable(QuestDefinition def) => def.Abandonable && _lines?.IsChapter(def.Id) != true;
+
+    public QuestStatus GetStatus(Entity player, string questId)
     {
-        active.StageIndex = nextStageIndex;
-        var nextStage = def.Stages[nextStageIndex];
-        active.Objectives = nextStage.Objectives.Select(o => new QuestObjectiveState
+        var def = _registry.Get(questId);
+        if (def == null)
+        {
+            return QuestStatus.Unknown;
+        }
+
+        var state = _stateRepo.GetOrCreate(player.Id);
+        if (state.Active.Any(q => q.QuestId == questId))
+        {
+            return QuestStatus.Active;
+        }
+        if (state.Completed.Contains(questId) && !def.Repeatable)
+        {
+            return QuestStatus.Done;
+        }
+        if (IsClosedByChoice(state, def))
+        {
+            return QuestStatus.Closed;
+        }
+        return CheckPrereqs(player, def, state) ? QuestStatus.Open : QuestStatus.Locked;
+    }
+
+    /// <summary>Every quest that names this choice, with where it stands for the player.</summary>
+    public IReadOnlyList<QuestChoiceOption> GetChoice(Entity player, string choiceId)
+    {
+        return _registry.All()
+            .Where(q => q.Choice == choiceId)
+            .Select(q => new QuestChoiceOption(q, GetStatus(player, q.Id)))
+            .ToList();
+    }
+
+    /// <summary>Taken: an option is active or done. With <paramref name="doneOnly"/>, an option is done.</summary>
+    public bool IsChoiceTaken(Guid playerId, string choiceId, bool doneOnly = false)
+    {
+        var state = _stateRepo.Get(playerId);
+        if (state == null)
+        {
+            return false;
+        }
+
+        foreach (var option in _registry.All().Where(q => q.Choice == choiceId))
+        {
+            if (state.Completed.Contains(option.Id))
+            {
+                return true;
+            }
+            if (!doneOnly && state.Active.Any(q => q.QuestId == option.Id))
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private bool IsClosedByChoice(QuestState state, QuestDefinition def)
+    {
+        if (string.IsNullOrEmpty(def.Choice))
+        {
+            return false;
+        }
+
+        return _registry.All().Any(other =>
+            other.Id != def.Id
+            && other.Choice == def.Choice
+            && (state.Completed.Contains(other.Id) || state.Active.Any(q => q.QuestId == other.Id)));
+    }
+
+    private void RegisterQuestRules(RuleRegistry registry)
+    {
+        registry.RegisterCheck("quest", (context, argument) =>
+        {
+            var wanted = RuleArgs.Map(argument);
+            if (wanted == null)
+            {
+                return false;
+            }
+            foreach (var (questId, state) in wanted)
+            {
+                var status = GetStatus(context.Player, context.Ref(questId));
+                var passes = RuleArgs.Str(state) switch
+                {
+                    "done" => status == QuestStatus.Done,
+                    "active" => status == QuestStatus.Active,
+                    "open" => status == QuestStatus.Open,
+                    _ => false,
+                };
+                if (!passes)
+                {
+                    return false;
+                }
+            }
+            return true;
+        }, argument => StateMapProblem("quest", argument, "done", "active", "open"), replace: true, references: MapKeys("quest"));
+
+        registry.RegisterCheck("choice", (context, argument) =>
+        {
+            var wanted = RuleArgs.Map(argument);
+            if (wanted == null)
+            {
+                return false;
+            }
+            foreach (var (choiceId, state) in wanted)
+            {
+                var word = RuleArgs.Str(state);
+                if (word != "taken" && word != "done")
+                {
+                    return false;
+                }
+                if (!IsChoiceTaken(context.Player.Id, context.Ref(choiceId), doneOnly: word == "done"))
+                {
+                    return false;
+                }
+            }
+            return true;
+        }, argument => StateMapProblem("choice", argument, "taken", "done"), replace: true, references: MapKeys("choice"));
+
+        registry.RegisterEffect("offer", new EffectDefinition
+        {
+            Apply = (context, argument, mode) =>
+            {
+                foreach (var questId in RuleArgs.Strings(argument))
+                {
+                    TryAccept(context.Player, context.Ref(questId), out _);
+                }
+            },
+        }, argument => RuleArgs.Strings(argument).Count == 0 ? "offer needs a quest id" : null, replace: true,
+            references: argument => RuleArgs.Strings(argument).Select(id => new RuleReference("quest", id)));
+    }
+
+    private static ReferenceLister MapKeys(string kind)
+    {
+        return argument => (RuleArgs.Map(argument)?.Keys ?? []).Select(id => new RuleReference(kind, id));
+    }
+
+    private static string? StateMapProblem(string name, object? argument, params string[] states)
+    {
+        var map = RuleArgs.Map(argument);
+        if (map == null || map.Count == 0)
+        {
+            return $"{name} needs a map of id to state, such as {{ some-id: {states[0]} }}";
+        }
+        foreach (var (id, state) in map)
+        {
+            if (!states.Contains(RuleArgs.Str(state)))
+            {
+                return $"{name}: '{id}' must be one of {string.Join(", ", states)}";
+            }
+        }
+        return null;
+    }
+
+    private static List<QuestObjectiveState> NewObjectives(QuestStage stage)
+    {
+        return stage.Objectives.Select(o => new QuestObjectiveState
         {
             ObjectiveId = o.Id,
             Current = 0,
             Required = o.Count,
         }).ToList();
+    }
+
+    private void TellStage(RuleContext context, QuestStage stage)
+    {
+        if (stage.Tell != null && _rules != null)
+        {
+            _rules.Run(context, [new Dictionary<string, object?> { ["tell"] = stage.Tell }], EffectMode.Overflow);
+        }
+    }
+
+    private void AdvanceStage(ActiveQuest active, QuestDefinition def, int nextStageIndex, Guid playerId)
+    {
+        active.StageIndex = nextStageIndex;
+        var nextStage = def.Stages[nextStageIndex];
+        active.Objectives = NewObjectives(nextStage);
 
         _scriptLoader?.CallOnStageAdvanced(def.Id, playerId, nextStageIndex);
 
@@ -315,17 +697,26 @@ public class QuestService
                 ["stageIndex"] = nextStageIndex,
             },
         });
-    }
 
-    private void CompleteQuest(Guid playerId, string questId, QuestState state, ActiveQuest active, QuestDefinition def)
-    {
-        state.Active.Remove(active);
-        state.Completed.Add(questId);
-
-        var player = _playerCache.GetValueOrDefault(playerId);
+        var player = ResolvePlayer(playerId);
         if (player != null)
         {
-            _rewards.Dispatch(player, def.Rewards);
+            TellStage(new RuleContext(player, def.PackNamespace), nextStage);
+        }
+    }
+
+    private void CompleteQuest(Guid playerId, string questId, QuestState state, ActiveQuest? active, QuestDefinition def)
+    {
+        if (active != null)
+        {
+            state.Active.Remove(active);
+        }
+        state.Completed.Add(questId);
+
+        var player = ResolvePlayer(playerId);
+        if (player != null)
+        {
+            _rewards.Dispatch(player, def.Rewards, def.PackNamespace);
         }
 
         _scriptLoader?.CallOnCompleted(questId, playerId);
@@ -337,27 +728,41 @@ public class QuestService
             Data =
             {
                 ["questId"] = questId,
-                ["rewardXp"] = def.Rewards.Xp,
+                ["rewardXp"] = def.Rewards.TotalXp(),
                 ["rewardGold"] = def.Rewards.Gold,
                 ["rewardItems"] = def.Rewards.Items,
-                ["rewardAbilities"] = def.Rewards.Abilities,
-                ["classUnlock"] = def.Rewards.ClassUnlock,
+                ["rewardAbilities"] = def.Rewards.AbilityIds().ToList(),
+                ["classUnlock"] = def.Rewards.Class ?? def.Rewards.ClassUnlock,
             },
         });
 
         _persistence.Save(GetPlayerName(playerId), state);
+
+        if (player != null)
+        {
+            AdvanceLines(player);
+        }
     }
 
-    private bool CheckPrereqs(Entity player, QuestPrereqs prereqs, QuestState state)
+    private bool CheckPrereqs(Entity player, QuestDefinition def, QuestState state)
     {
-        var levelMap = player.GetProperty<Dictionary<string, int>>(ProgressionProperties.Level);
-        var level = levelMap != null && levelMap.TryGetValue("main", out var lvl) ? lvl : 0;
-        if (level == 0)
+        var prereqs = def.Prereqs;
+        var context = new RuleContext(player, def.PackNamespace);
+
+        if (prereqs.MinLevel > 0)
         {
-            level = 1;
+            // A bare level reads the configured default track. Without a rule engine there is
+            // no configuration to read, so it falls back to the original track.
+            var met = _rules != null
+                ? _rules.Passes(context, new Dictionary<string, object?> { ["level"] = prereqs.MinLevel })
+                : BuiltinRules.LevelOn(player, "main") >= prereqs.MinLevel;
+            if (!met)
+            {
+                return false;
+            }
         }
 
-        if (level < prereqs.MinLevel)
+        if (prereqs.Level.Any(pair => BuiltinRules.LevelOn(player, pair.Key) < pair.Value))
         {
             return false;
         }
@@ -382,11 +787,18 @@ public class QuestService
             return false;
         }
 
+        if (prereqs.If != null && (_rules == null || !_rules.Passes(context, prereqs.If)))
+        {
+            return false;
+        }
+
         return true;
     }
 
-    private string GetPlayerName(Guid playerId) =>
-        _playerCache.TryGetValue(playerId, out var entity) ? entity.Name : playerId.ToString();
+    private Entity? ResolvePlayer(Guid playerId) =>
+        _world?.GetEntity(playerId) ?? _playerCache.GetValueOrDefault(playerId);
+
+    private string GetPlayerName(Guid playerId) => ResolvePlayer(playerId)?.Name ?? playerId.ToString();
 
     private string BuildBanner(Entity player, QuestDefinition quest, ActiveQuest active)
     {

@@ -1,224 +1,148 @@
 using FluentAssertions;
 using Tapestry.Engine;
 using Tapestry.Engine.Quests;
+using Tapestry.Engine.Rules;
+using Tapestry.Engine.Tests.Rules;
 
 namespace Tapestry.Engine.Tests.Quests;
 
 public class QuestRewardDispatcherTests
 {
-    private static Entity MakePlayer()
-    {
-        return new Entity("player", "TestPlayer");
-    }
+    private readonly RuleFakes _fakes = new();
+    private readonly Entity _player = new("player", "TestPlayer");
 
-    private static QuestRewardDispatcher MakeDispatcher(
-        FakeProgressionService? progression = null,
-        FakeCurrencyService? currency = null,
-        FakeProficiencyService? proficiency = null,
-        FakeItemRegistry? items = null,
-        FakeInventoryService? inventory = null)
+    private void Dispatch(QuestReward? reward, string? pack = null)
     {
-        return new QuestRewardDispatcher(
-            progression ?? new FakeProgressionService(),
-            currency ?? new FakeCurrencyService(),
-            proficiency ?? new FakeProficiencyService(),
-            items ?? new FakeItemRegistry(),
-            inventory ?? new FakeInventoryService());
+        new QuestRewardDispatcher(_fakes.BuildEngine()).Dispatch(_player, reward, pack);
     }
 
     [Fact]
     public void Dispatch_GrantsXp_WhenRewardHasXp()
     {
-        var progression = new FakeProgressionService();
-        var dispatcher = MakeDispatcher(progression: progression);
-        var player = MakePlayer();
+        Dispatch(new QuestReward { Xp = 250 });
 
-        dispatcher.Dispatch(player, new QuestReward { Xp = 250 });
+        _fakes.Progression.Grants.Should().ContainSingle()
+            .Which.Should().Be((_player.Id, 250, "main", "quest"));
+    }
 
-        progression.Calls.Should().ContainSingle(c =>
-            c.EntityId == player.Id && c.Amount == 250 && c.TrackName == "main" && c.Source == "quest");
+    [Fact]
+    public void Dispatch_GrantsXpOnNamedTracks_WhenXpIsAMap()
+    {
+        Dispatch(new QuestReward { Xp = new Dictionary<object, object> { ["combat"] = "105" } });
+
+        _fakes.Progression.Grants.Should().ContainSingle()
+            .Which.Should().Be((_player.Id, 105, "combat", "quest"));
     }
 
     [Fact]
     public void Dispatch_SkipsXpGrant_WhenXpIsZero()
     {
-        var progression = new FakeProgressionService();
-        var dispatcher = MakeDispatcher(progression: progression);
+        Dispatch(new QuestReward { Xp = 0 });
 
-        dispatcher.Dispatch(MakePlayer(), new QuestReward { Xp = 0 });
-
-        progression.Calls.Should().BeEmpty();
+        _fakes.Progression.Grants.Should().BeEmpty();
     }
 
     [Fact]
     public void Dispatch_AddsGold_WhenRewardHasGold()
     {
-        var currency = new FakeCurrencyService();
-        var dispatcher = MakeDispatcher(currency: currency);
-        var player = MakePlayer();
+        Dispatch(new QuestReward { Gold = 50 });
 
-        dispatcher.Dispatch(player, new QuestReward { Gold = 50 });
-
-        currency.Calls.Should().ContainSingle(c =>
-            c.Entity == player && c.Delta == 50 && c.Reason == "quest_reward");
+        _fakes.Currency.Adds.Should().ContainSingle().Which.Should().Be((_player.Id, 50, "quest_reward"));
     }
 
     [Fact]
     public void Dispatch_SkipsGold_WhenGoldIsZero()
     {
-        var currency = new FakeCurrencyService();
-        var dispatcher = MakeDispatcher(currency: currency);
+        Dispatch(new QuestReward { Gold = 0 });
 
-        dispatcher.Dispatch(MakePlayer(), new QuestReward { Gold = 0 });
-
-        currency.Calls.Should().BeEmpty();
+        _fakes.Currency.Adds.Should().BeEmpty();
     }
 
     [Fact]
     public void Dispatch_TeachesEachAbility()
     {
-        var proficiency = new FakeProficiencyService();
-        var dispatcher = MakeDispatcher(proficiency: proficiency);
-        var player = MakePlayer();
+        Dispatch(new QuestReward { Abilities = new List<object> { "dodge", "parry" } });
 
-        dispatcher.Dispatch(player, new QuestReward { Abilities = ["dodge", "parry"] });
-
-        proficiency.Calls.Should().HaveCount(2);
-        proficiency.Calls.Should().Contain(c => c.EntityId == player.Id && c.AbilityId == "dodge" && c.InitialProficiency == 1);
-        proficiency.Calls.Should().Contain(c => c.EntityId == player.Id && c.AbilityId == "parry" && c.InitialProficiency == 1);
+        _fakes.Proficiency.Known[(_player.Id, "dodge")].Should().Be(1);
+        _fakes.Proficiency.Known[(_player.Id, "parry")].Should().Be(1);
     }
 
     [Fact]
-    public void Dispatch_SetsClassProperty_WhenClassUnlockPresent()
+    public void Dispatch_TeachesAtTheStatedProficiency_WhenAbilitiesIsAMap()
     {
-        var dispatcher = MakeDispatcher();
-        var player = MakePlayer();
+        Dispatch(new QuestReward { Abilities = new Dictionary<object, object> { ["kick"] = "65" } });
 
-        dispatcher.Dispatch(player, new QuestReward { ClassUnlock = "warrior" });
+        _fakes.Proficiency.Known[(_player.Id, "kick")].Should().Be(65);
+    }
 
-        player.GetProperty<string>("class").Should().Be("warrior");
+    [Fact]
+    public void Dispatch_SetsClass_WhenClassUnlockPresent()
+    {
+        Dispatch(new QuestReward { ClassUnlock = "fighter" });
+
+        _player.GetProperty<string>("class").Should().Be("fighter");
     }
 
     [Fact]
     public void Dispatch_SkipsClassProperty_WhenClassUnlockNull()
     {
-        var dispatcher = MakeDispatcher();
-        var player = MakePlayer();
+        Dispatch(new QuestReward());
 
-        dispatcher.Dispatch(player, new QuestReward { ClassUnlock = null });
-
-        player.GetProperty<string>("class").Should().BeNull();
+        _player.GetProperty<string>("class").Should().BeNull();
     }
 
     [Fact]
     public void Dispatch_SetsRaceProperty_WhenRaceUnlockPresent()
     {
-        var dispatcher = MakeDispatcher();
-        var player = MakePlayer();
+        Dispatch(new QuestReward { RaceUnlock = "elf" });
 
-        dispatcher.Dispatch(player, new QuestReward { RaceUnlock = "elf" });
-
-        player.GetProperty<string>("race").Should().Be("elf");
+        _player.GetProperty<string>("race").Should().Be("elf");
     }
 
     [Fact]
-    public void Dispatch_SkipsRaceProperty_WhenRaceUnlockNull()
+    public void Dispatch_GivesEachItem()
     {
-        var dispatcher = MakeDispatcher();
-        var player = MakePlayer();
+        Dispatch(new QuestReward { Items = ["lf:quest-sword"] });
 
-        dispatcher.Dispatch(player, new QuestReward { RaceUnlock = null });
-
-        player.GetProperty<string>("race").Should().BeNull();
+        _fakes.Items.Grants.Should().ContainSingle()
+            .Which.Should().Be((_player.Id, "lf:quest-sword", GrantOutcome.Carried));
     }
 
     [Fact]
-    public void Dispatch_SpawnsAndPicksUpItem_WhenTemplateFound()
+    public void Dispatch_DropsAnItemThatWillNotFit_AtThePlayersFeet()
     {
-        var fakeItem = new Entity("item", "Sword of Quest");
-        var items = new FakeItemRegistry { FakeItem = fakeItem };
-        var inventory = new FakeInventoryService();
-        var dispatcher = MakeDispatcher(items: items, inventory: inventory);
-        var player = MakePlayer();
+        _fakes.Items.TooHeavy.Add("lf:anvil");
 
-        dispatcher.Dispatch(player, new QuestReward { Items = ["lf:quest-sword"] });
+        Dispatch(new QuestReward { Items = ["lf:anvil"], Gold = 5 });
 
-        items.QueriedTemplateIds.Should().Contain("lf:quest-sword");
-        inventory.Calls.Should().ContainSingle(c =>
-            c.Entity == player && c.Item == fakeItem && c.Silent);
+        _fakes.Items.Grants.Should().ContainSingle().Which.Outcome.Should().Be(GrantOutcome.Floor);
+        _fakes.Currency.Adds.Should().ContainSingle("a completion is never refused");
     }
 
     [Fact]
-    public void Dispatch_SkipsItem_WhenTemplateNotFound_NoThrow()
+    public void Dispatch_ResolvesBareItemIdsAgainstThePack()
     {
-        var items = new FakeItemRegistry { FakeItem = null }; // always returns null
-        var inventory = new FakeInventoryService();
-        var dispatcher = MakeDispatcher(items: items, inventory: inventory);
-        var player = MakePlayer();
+        Dispatch(new QuestReward { Items = ["sword"] }, "village");
 
-        var act = () => dispatcher.Dispatch(player, new QuestReward { Items = ["lf:missing-item"] });
+        _fakes.Items.Grants.Should().ContainSingle().Which.TemplateId.Should().Be("village:sword");
+    }
+
+    [Fact]
+    public void Dispatch_SendsStoryText_BeforeAnythingIsGranted()
+    {
+        _fakes.Items.TooHeavy.Add("lf:anvil");
+
+        Dispatch(new QuestReward { Tell = "The last nail bends.", Items = ["lf:anvil"] });
+
+        _fakes.Messenger.Sent.Select(s => s.Text).Should().HaveCount(2)
+            .And.HaveElementAt(0, "The last nail bends.\r\n");
+    }
+
+    [Fact]
+    public void Dispatch_NullRewards_DoesNothing()
+    {
+        var act = () => Dispatch(null);
 
         act.Should().NotThrow();
-        inventory.Calls.Should().BeEmpty();
-    }
-
-    // ---- Manual fakes ----
-
-    private sealed class FakeProgressionService : IQuestProgressionService
-    {
-        public record XpCall(Guid EntityId, int Amount, string TrackName, string Source);
-        public List<XpCall> Calls { get; } = new();
-
-        public void GrantExperience(Guid entityId, int amount, string trackName, string source)
-        {
-            Calls.Add(new XpCall(entityId, amount, trackName, source));
-        }
-    }
-
-    private sealed class FakeCurrencyService : IQuestCurrencyService
-    {
-        public record GoldCall(Entity Entity, int Delta, string Reason);
-        public List<GoldCall> Calls { get; } = new();
-
-        public int AddGold(Entity entity, int delta, string reason)
-        {
-            Calls.Add(new GoldCall(entity, delta, reason));
-            return delta;
-        }
-    }
-
-    private sealed class FakeProficiencyService : IQuestProficiencyService
-    {
-        public record LearnCall(Guid EntityId, string AbilityId, int InitialProficiency);
-        public List<LearnCall> Calls { get; } = new();
-
-        public void Learn(Guid entityId, string abilityId, int initialProficiency = 1)
-        {
-            Calls.Add(new LearnCall(entityId, abilityId, initialProficiency));
-        }
-    }
-
-    private sealed class FakeItemRegistry : IQuestItemRegistry
-    {
-        public Entity? FakeItem { get; set; }
-        public List<string> QueriedTemplateIds { get; } = new();
-
-        public Entity? CreateItem(string templateId)
-        {
-            QueriedTemplateIds.Add(templateId);
-            return FakeItem;
-        }
-    }
-
-    private sealed class FakeInventoryService : IQuestInventoryService
-    {
-        public record PickUpCall(Entity Entity, Entity Item, bool Silent);
-        public List<PickUpCall> Calls { get; } = new();
-
-        public bool PickUp(Entity entity, Entity item, bool silent = false)
-        {
-            Calls.Add(new PickUpCall(entity, item, silent));
-            return true;
-        }
     }
 }
