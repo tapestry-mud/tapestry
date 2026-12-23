@@ -68,6 +68,7 @@ public class DistributionService
                     var item = _itemRegistry.CreateItem(template.Id);
                     if (item == null) { continue; }
                     item.SetProperty(ItemProperties.DistributedFrom, template.Id);
+                    ItemProvenance.StampCarried(item, entity, ItemProvenance.World);
                     entity.AddToContents(item);
                     _world.TrackEntity(item);
                 }
@@ -113,6 +114,7 @@ public class DistributionService
                     var item = _itemRegistry.CreateItem(template.Id);
                     if (item == null) { continue; }
                     item.SetProperty(ItemProperties.DistributedFrom, template.Id);
+                    ItemProvenance.StampSource(item, ItemProvenance.World, room.Id);
                     room.AddEntity(item);
                     _world.TrackEntity(item);
                 }
@@ -140,6 +142,7 @@ public class DistributionService
                     var item = _itemRegistry.CreateItem(template.Id);
                     if (item == null) { continue; }
                     item.SetProperty(ItemProperties.DistributedFrom, template.Id);
+                    ItemProvenance.StampSource(item, ItemProvenance.World, room.Id);
                     room.AddEntity(item);
                     _world.TrackEntity(item);
                 }

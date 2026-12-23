@@ -131,6 +131,7 @@ public class ShopService
         {
             return new ShopBuyResult(ShopReason.ItemNotForSale, null, price, playerGold);
         }
+        ItemProvenance.StampSource(item, ItemProvenance.Shop, npc.GetProperty<string>(CommonProperties.TemplateId));
         _world.TrackEntity(item);
         player.AddToContents(item);
         var newGold = player.GetProperty<int>(CurrencyProperties.Gold);

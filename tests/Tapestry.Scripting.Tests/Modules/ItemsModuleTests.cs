@@ -68,4 +68,25 @@ public class ItemsModuleTests
         ((bool)result!).Should().BeTrue();
         sack.Contents.Should().BeEmpty();
     }
+
+    [Fact]
+    public void AScriptPuttingAnItemOnAMob_MakesThatMobItsSource()
+    {
+        var (rt, world, items) = BuildRuntime();
+        RegisterCoin(items);
+        var wolf = new Entity("npc", "a wolf");
+        wolf.SetProperty(CommonProperties.TemplateId, "core:wolf");
+        var player = new Entity("player", "Hero");
+        world.TrackEntity(wolf);
+        world.TrackEntity(player);
+
+        EsmTest.Eval(rt, $"tapestry.items.spawnToInventory('core:coin', '{wolf.Id}')");
+        EsmTest.Eval(rt, $"tapestry.items.spawnToInventory('core:coin', '{player.Id}')");
+
+        var onWolf = ItemProvenance.Read(wolf.Contents.Single());
+        onWolf.SourceKind.Should().Be(ItemProvenance.Mob);
+        onWolf.SourceId.Should().Be("core:wolf");
+        onWolf.SourceInstance.Should().Be(wolf.Id);
+        ItemProvenance.Read(player.Contents.Single()).SourceKind.Should().Be(ItemProvenance.Script);
+    }
 }

@@ -109,4 +109,14 @@ public class ItemGranterTests
         Granter.WouldFitAll(_holder, ["village:hoop"]).Should().BeTrue();
         Granter.WouldFitAll(_holder, ["village:hoop", "village:hoop"]).Should().BeFalse();
     }
+
+    [Fact]
+    public void AGrantedItem_RemembersItWasGranted()
+    {
+        Granter.Grant(_holder, "village:hoop", floorIfFull: false, out _);
+
+        var record = ItemProvenance.Read(_holder.Contents.Single());
+        record.SourceKind.Should().Be(ItemProvenance.Grant);
+        record.FirstLooter.Should().BeNull("nobody looted it");
+    }
 }

@@ -3,6 +3,7 @@ using Tapestry.Engine;
 using Tapestry.Engine.Consumables;
 using Tapestry.Engine.Containers;
 using Tapestry.Engine.Economy;
+using Tapestry.Engine.Items;
 using Tapestry.Engine.Quests;
 using Tapestry.Shared;
 
@@ -13,12 +14,14 @@ public class InventoryManager : IQuestInventoryService
     private readonly EventBus _eventBus;
     private readonly World _world;
     private readonly CurrencyService _currency;
+    private readonly TimeProvider _clock;
 
-    public InventoryManager(EventBus eventBus, World world, CurrencyService currency)
+    public InventoryManager(EventBus eventBus, World world, CurrencyService currency, TimeProvider? clock = null)
     {
         _eventBus = eventBus;
         _world = world;
         _currency = currency;
+        _clock = clock ?? TimeProvider.System;
     }
 
     public bool PickUp(Entity entity, Entity item, bool silent = false)
@@ -49,6 +52,8 @@ public class InventoryManager : IQuestInventoryService
         {
             return true;
         }
+
+        ItemProvenance.MarkTaken(entity, item, container: null, _clock.GetUtcNow());
 
         if (!silent)
         {
@@ -118,6 +123,8 @@ public class InventoryManager : IQuestInventoryService
             return true;
         }
 
+        var lootedFrom = ItemProvenance.MarkTaken(taker, item, container, _clock.GetUtcNow());
+
         _eventBus.Publish(new GameEvent
         {
             Type = "entity.item.picked_up",
@@ -131,6 +138,26 @@ public class InventoryManager : IQuestInventoryService
                 ["containerId"] = container.Id
             }
         });
+
+        // A loot happens once in an item's life: the first player to take it out of the
+        // remains of the mob that carried it. Nothing done with the item afterward repeats it.
+        if (lootedFrom != null)
+        {
+            _eventBus.Publish(new GameEvent
+            {
+                Type = "entity.item.looted",
+                SourceEntityId = taker.Id,
+                TargetEntityId = item.Id,
+                RoomId = taker.LocationRoomId,
+                Data =
+                {
+                    ["itemName"] = item.Name,
+                    ["templateId"] = item.GetProperty<string>(CommonProperties.TemplateId),
+                    ["from"] = lootedFrom,
+                    ["containerId"] = container.Id
+                }
+            });
+        }
         return true;
     }
 
@@ -147,6 +174,8 @@ public class InventoryManager : IQuestInventoryService
         {
             return true;
         }
+
+        ItemProvenance.MarkRemains(from, to, item);
 
         if (!silent)
         {

@@ -55,6 +55,7 @@ public sealed class ItemGranter : IItemGranter
             return GrantOutcome.Failed;
         }
         itemName = item.Name;
+        ItemProvenance.StampSource(item, ItemProvenance.Grant);
 
         if (Fits(holder, item))
         {

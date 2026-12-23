@@ -464,6 +464,7 @@ public class PackLoader : IPackManifestProvider
                 _logger.LogWarning("Fixture room not found: {RoomId}", roomId);
                 continue;
             }
+            ItemProvenance.StampSource(entity, ItemProvenance.World, roomId);
             room.AddEntity(entity);
             _world.TrackEntity(entity);
             _logger.LogDebug("  Fixture placed: {Item} in {Room}", itemId, roomId);

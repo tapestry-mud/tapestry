@@ -29,6 +29,7 @@ public class ItemsModule : IJintApiModule
                     return null;
                 }
 
+                ItemProvenance.StampSource(item, ItemProvenance.Script);
                 _world.TrackEntity(item);
 
                 return new
@@ -59,6 +60,7 @@ public class ItemsModule : IJintApiModule
                     return null;
                 }
 
+                ItemProvenance.StampCarried(item, entity, ItemProvenance.Script);
                 _world.TrackEntity(item);
                 entity.AddToContents(item);
 
@@ -95,6 +97,7 @@ public class ItemsModule : IJintApiModule
                     return null;
                 }
 
+                ItemProvenance.StampCarried(item, entity, ItemProvenance.Script);
                 _world.TrackEntity(item);
                 entity.AddToContents(item);
 

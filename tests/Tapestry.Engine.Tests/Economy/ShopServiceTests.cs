@@ -165,4 +165,20 @@ public class ShopServiceTests
         var result = _shop.Sell(player, npc, "pebble");
         Assert.Equal(ShopReason.ItemValueZero, result.Reason);
     }
+
+    [Fact]
+    public void ABoughtItem_RemembersTheShopkeeper()
+    {
+        Setup();
+        var player = CreatePlayer(startGold: 500);
+        var npc = CreateShopkeeper();
+        npc.SetProperty(CommonProperties.TemplateId, "core:vendor");
+
+        var result = _shop.Buy(player, npc, "short-sword");
+
+        Assert.Equal(ShopReason.Ok, result.Reason);
+        var record = ItemProvenance.Read(player.Contents.Single());
+        Assert.Equal(ItemProvenance.Shop, record.SourceKind);
+        Assert.Equal("core:vendor", record.SourceId);
+    }
 }
