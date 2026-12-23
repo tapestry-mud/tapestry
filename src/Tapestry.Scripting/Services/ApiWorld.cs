@@ -552,6 +552,11 @@ public class ApiWorld
     public string? CreateEntity(string type, string name)
     {
         var entity = new Entity(type, name);
+        // An item a script makes from nothing still records where it came from.
+        if (type == EntityTypes.Item || type.StartsWith(EntityTypes.Item + ":", StringComparison.Ordinal))
+        {
+            ItemProvenance.StampSource(entity, ItemProvenance.Script);
+        }
         _world.TrackEntity(entity);
         return entity.Id.ToString();
     }

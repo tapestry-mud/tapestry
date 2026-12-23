@@ -168,7 +168,7 @@ public class QuestKillCreditTests
     }
 
     [Fact]
-    public void AMobNamedByThePack_GetsNoCredit()
+    public void AMobNamedByThePack_HasNoQuestsToCount()
     {
         Hunt();
         var pet = new Entity("npc", "a hound");
@@ -192,5 +192,88 @@ public class QuestKillCreditTests
         Credit(Player, new Entity("npc", "a wolf nobody is tracking"));
 
         Wolves(Player).Should().Be(0);
+    }
+
+    [Fact]
+    public void ACreditForAMobNobodyKilled_IsIgnored_AndTheRealKillStillCounts()
+    {
+        // Credit only means something between the engine's two announcements of a kill.
+        Hunt();
+        Take(Player);
+
+        Credit(Player);
+        Wolves(Player).Should().Be(0, "the wolf is alive");
+
+        Struck(Player);
+        Credit(Player);
+        Announce(Player);
+        Wolves(Player).Should().Be(1);
+    }
+
+    [Fact]
+    public void WhenThePackSpeaks_AndNamesNobody_NobodyIsCredited()
+    {
+        // A lone idle fighter at a sentry: the pack's rule leaves no one eligible. It says so
+        // with a credit that carries no player, and the killer does not fall back in.
+        Hunt();
+        Take(Player);
+
+        Struck(Player);
+        _bench.Bus.Publish(new GameEvent
+        {
+            Type = "combat.kill.credit",
+            Data = { ["victimId"] = _wolf.Id.ToString(), ["templateId"] = Wolf },
+        });
+        Announce(Player);
+
+        Wolves(Player).Should().Be(0);
+    }
+
+    [Fact]
+    public void AKillOfAMobWithNoTemplate_LeavesNothingOpen()
+    {
+        Hunt();
+        Take(Player);
+
+        Struck(Player);
+        _bench.Bus.Publish(new GameEvent { Type = "mob.killed", SourceEntityId = Player.Id, TargetEntityId = _wolf.Id, Data = { ["templateId"] = null } });
+
+        _bench.Service.OpenKills.Should().Be(0);
+    }
+
+    [Fact]
+    public void ARealDeath_RunsInTheOrderThePackReliesOn()
+    {
+        // Nothing here is published by hand. CombatManager announces the kill, and a handler
+        // standing where the pack's stands answers inside combat.kill, naming only the friend.
+        Hunt();
+        Take(Player);
+        Take(_friend);
+        _bench.Add(new QuestDefinition
+        {
+            Id = "village:duel",
+            Name = "Duel",
+            Stages = [QuestBench.Stage("only", new QuestObjective { Id = "blow", Type = "kill", Target = Wolf, Credit = "personal" })],
+        });
+        _bench.Service.AcceptQuest(Player, "village:duel");
+        var combat = new Tapestry.Engine.Combat.CombatManager(_bench.World, _bench.Bus, vitalsService: new VitalsService(_bench.Bus));
+        _bench.Bus.Subscribe("combat.kill", evt =>
+        {
+            foreach (var who in new[] { Player, _friend })
+            {
+                _bench.Bus.Publish(new GameEvent
+                {
+                    Type = "combat.kill.credit",
+                    Data = { ["playerId"] = who.Id.ToString(), ["victimId"] = evt.TargetEntityId.ToString(), ["templateId"] = Wolf },
+                });
+            }
+        });
+
+        combat.HandleEntityDeath(_wolf.Id, Player.Id);
+
+        Wolves(Player).Should().Be(1);
+        Wolves(_friend).Should().Be(1);
+        _bench.Service.IsCompleted(Player.Id, "village:duel").Should().BeTrue("the engine heard who struck the blow before the pack answered");
+        _bench.Service.OpenKills.Should().Be(0);
     }
 }

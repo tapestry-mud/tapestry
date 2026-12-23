@@ -317,6 +317,8 @@ public class QuestModuleTests
         EsmTest.Eval(rt, $"tapestry.quests.offer('{killer.Id}', 'test-hunt')");
         EsmTest.Eval(rt, $"tapestry.quests.offer('{friend.Id}', 'test-hunt')");
 
+        // The engine announces the kill first. The pack answers inside that announcement.
+        provider.GetRequiredService<EventBus>().Publish(new GameEvent { Type = "combat.kill", SourceEntityId = killer.Id, TargetEntityId = goblin.Id });
         EsmTest.Eval(rt, $"tapestry.events.publish('combat.kill.credit', {{ playerId: '{friend.Id}', victimId: '{goblin.Id}', templateId: 'goblin' }})");
 
         EsmTest.Eval(rt, $"tapestry.quests.getStatus('{friend.Id}', 'test-hunt')").Should().Be("done");

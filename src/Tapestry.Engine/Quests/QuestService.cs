@@ -423,27 +423,40 @@ public class QuestService
 
     private readonly Dictionary<Guid, OpenKill> _openKills = new();
 
-    private OpenKill? Open(Guid victimId)
+    /// <summary>Kills announced once and not yet closed. Zero between kills.</summary>
+    internal int OpenKills => _openKills.Count;
+
+    /// <summary>
+    /// The engine saw who struck the killing blow. This opens the kill. Nothing is credited
+    /// yet, and nothing can be credited for a mob until this has happened.
+    /// </summary>
+    public void NoteKiller(Guid victimId, Guid killerId)
     {
-        if (_openKills.TryGetValue(victimId, out var kill))
-        {
-            return kill;
-        }
         // Only a mob that is really there opens a kill, so a stray id cannot pile up here.
         if (_world != null && _world.GetEntity(victimId)?.Type != EntityTypes.Npc)
         {
-            return null;
+            return;
         }
-        return _openKills[victimId] = new OpenKill();
+        if (!_openKills.TryGetValue(victimId, out var kill))
+        {
+            kill = _openKills[victimId] = new OpenKill();
+        }
+        kill.Killer = killerId;
     }
 
-    /// <summary>The engine saw who struck the killing blow. Nothing is credited yet.</summary>
-    public void NoteKiller(Guid victimId, Guid killerId)
+    /// <summary>
+    /// The pack that owns combat has spoken for this kill, so the killer no longer falls back
+    /// in on their own. Called on every credit, and alone when the pack's rules leave nobody
+    /// eligible. False when the engine has not announced a kill of this mob.
+    /// </summary>
+    public bool SpeakForKill(Guid victimId)
     {
-        if (Open(victimId) is { } kill)
+        if (!_openKills.TryGetValue(victimId, out var kill))
         {
-            kill.Killer = killerId;
+            return false;
         }
+        kill.PackSpoke = true;
+        return true;
     }
 
     /// <summary>
@@ -455,17 +468,7 @@ public class QuestService
     /// </summary>
     public void CreditKill(Guid victimId, string mobTemplateId, Guid playerId)
     {
-        if (Open(victimId) is not { } kill)
-        {
-            return;
-        }
-
-        kill.PackSpoke = true;
-        if (_world?.GetEntity(playerId) is { } entity && entity.Type != EntityTypes.Player)
-        {
-            return;
-        }
-        if (kill.Credited.Add(playerId))
+        if (SpeakForKill(victimId) && _openKills[victimId] is { } kill && kill.Credited.Add(playerId))
         {
             CountKill(playerId, mobTemplateId, isKiller: playerId == kill.Killer);
         }
@@ -473,11 +476,12 @@ public class QuestService
 
     /// <summary>
     /// The engine's last word on a kill. If no pack spoke for it, the killer alone is credited.
+    /// A mob with no template can match no objective, but its kill is still closed.
     /// </summary>
-    public void CloseKill(Guid victimId, string mobTemplateId, Guid? killerId)
+    public void CloseKill(Guid victimId, string? mobTemplateId, Guid? killerId)
     {
         var packSpoke = _openKills.Remove(victimId, out var kill) && kill.PackSpoke;
-        if (!packSpoke && killerId.HasValue)
+        if (!packSpoke && killerId.HasValue && !string.IsNullOrEmpty(mobTemplateId))
         {
             CountKill(killerId.Value, mobTemplateId, isKiller: true);
         }

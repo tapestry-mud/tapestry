@@ -318,8 +318,12 @@ the `feat/quest-line` branch. That work added, in summary:
   `combat.kill.credit` with `playerId`, `victimId` and `templateId`, once
   per player who took part, before it pays experience. Shared objectives
   advance for every player named. Personal ones advance only for the
-  killer. A pack's word is final for that kill. If no pack speaks, the
-  killer alone is credited. The engine holds no group rule.
+  killer. A pack's word is final for that kill. A credit that carries no
+  `playerId` is the pack saying its rules left nobody eligible, and then
+  nobody is credited. If no pack speaks at all, the killer alone is
+  credited. A credit counts only between the two announcements: one sent
+  for a mob the engine has not announced as killed is ignored. The engine
+  holds no group rule.
   (src/Tapestry.Engine/Quests/QuestService.cs,
   src/Tapestry.Engine/Quests/QuestObjectiveWatcher.cs)
 - Item provenance. Each item instance carries one saved `provenance`
@@ -334,7 +338,9 @@ the `feat/quest-line` branch. That work added, in summary:
 - Objective type `loot`, with `target` (an item) and optional `from` (a
   mob). It advances on `entity.item.looted`, which the inventory publishes
   once in an item's life: the first player to take it out of the container
-  it went into straight from the mob it entered the world on. `collect`
+  it went into straight from the mob it entered the world on. It is
+  published before `entity.item.picked_up` for the same take, so a stage
+  that the pickup opens cannot count that take as a loot. `collect`
   counts what is held, so an item can be handed over. `loot` cannot be
   repeated by trading, dropping, or putting the item back.
   (src/Tapestry.Engine/Quests/QuestObjectiveWatcher.cs)

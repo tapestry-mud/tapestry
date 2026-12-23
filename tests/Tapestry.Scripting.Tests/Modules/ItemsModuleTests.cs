@@ -89,4 +89,18 @@ public class ItemsModuleTests
         onWolf.SourceInstance.Should().Be(wolf.Id);
         ItemProvenance.Read(player.Contents.Single()).SourceKind.Should().Be(ItemProvenance.Script);
     }
+
+    [Fact]
+    public void AnItemAScriptMakesFromNothing_IsMarkedAsScriptMade_ButACorpseIsNot()
+    {
+        var (rt, world, _) = BuildRuntime();
+
+        var stick = world.GetEntity(Guid.Parse((string)EsmTest.Eval(rt, "tapestry.world.createEntity('item', 'a stick')")!))!;
+        var blade = world.GetEntity(Guid.Parse((string)EsmTest.Eval(rt, "tapestry.world.createEntity('item:weapon', 'a blade')")!))!;
+        var corpse = world.GetEntity(Guid.Parse((string)EsmTest.Eval(rt, "tapestry.world.createEntity('container', 'a corpse')")!))!;
+
+        ItemProvenance.Read(stick).SourceKind.Should().Be(ItemProvenance.Script);
+        ItemProvenance.Read(blade).SourceKind.Should().Be(ItemProvenance.Script);
+        ItemProvenance.Read(corpse).SourceKind.Should().BeNull();
+    }
 }

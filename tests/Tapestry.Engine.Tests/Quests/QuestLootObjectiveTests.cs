@@ -81,8 +81,8 @@ public class QuestLootObjectiveTests
 
     private void PutBack(Entity holder, Entity corpse, Entity pelt)
     {
-        holder.RemoveFromContents(pelt);
-        corpse.AddToContents(pelt);
+        _inventory.PutInContainer(holder, pelt, corpse).Success.Should().BeTrue();
+        corpse.Contents.Should().Contain(pelt);
     }
 
     [Fact]
@@ -174,5 +174,30 @@ public class QuestLootObjectiveTests
         _inventory.PickUp(Player, pelt).Should().BeTrue();
 
         Pelts(Player).Should().Be(0);
+    }
+
+    [Fact]
+    public void TheTakeThatOpensALootStage_DoesNotAlsoCountForIt()
+    {
+        // Stage one is holding a pelt, stage two is looting one. One pelt off one body
+        // finishes stage one. It must not be counted again for the stage it just opened.
+        _bench.Add(new QuestDefinition
+        {
+            Id = "village:two-step",
+            Name = "Two Step",
+            Stages =
+            [
+                QuestBench.Stage("hold", new QuestObjective { Id = "held", Type = "collect", Target = Pelt }),
+                QuestBench.Stage("prove", new QuestObjective { Id = "looted", Type = "loot", Target = Pelt }),
+            ],
+        });
+        _bench.Service.AcceptQuest(Player, "village:two-step");
+        var (corpse, pelt) = Corpse();
+
+        _inventory.TakeFrom(corpse, Player, pelt);
+
+        var active = _bench.States.Get(Player.Id)!.Active.Single(q => q.QuestId == "village:two-step");
+        active.StageIndex.Should().Be(1, "holding the pelt finished the first stage");
+        active.Objectives.Single().Current.Should().Be(0);
     }
 }

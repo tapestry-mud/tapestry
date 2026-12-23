@@ -134,11 +134,9 @@ public class ItemProvenanceTests
         var (corpse, pelt) = WolfCorpse();
         _inventory.TakeFrom(corpse, _player, pelt);
 
-        _player.RemoveFromContents(pelt);
-        corpse.AddToContents(pelt);
+        _inventory.PutInContainer(_player, pelt, corpse).Success.Should().BeTrue();
         _inventory.TakeFrom(corpse, _player, pelt);
-        _player.RemoveFromContents(pelt);
-        corpse.AddToContents(pelt);
+        _inventory.PutInContainer(_player, pelt, corpse).Success.Should().BeTrue();
         _inventory.TakeFrom(corpse, _friend, pelt);
 
         _loots.Should().ContainSingle();
@@ -207,6 +205,13 @@ public class ItemProvenanceTests
 
         _loots.Should().BeEmpty();
         ItemProvenance.Read(pelt).FirstLooter.Should().BeNull();
+
+        // The crow drops it back on the body. The one loot is still there for a player.
+        crow.RemoveFromContents(pelt);
+        corpse.AddToContents(pelt);
+        _inventory.TakeFrom(corpse, _player, pelt);
+
+        _loots.Should().ContainSingle().Which.SourceEntityId.Should().Be(_player.Id);
     }
 
     [Fact]

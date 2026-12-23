@@ -125,22 +125,10 @@ public class InventoryManager : IQuestInventoryService
 
         var lootedFrom = ItemProvenance.MarkTaken(taker, item, container, _clock.GetUtcNow());
 
-        _eventBus.Publish(new GameEvent
-        {
-            Type = "entity.item.picked_up",
-            SourceEntityId = taker.Id,
-            TargetEntityId = item.Id,
-            RoomId = taker.LocationRoomId,
-            Data =
-            {
-                ["itemName"] = item.Name,
-                ["templateId"] = item.GetProperty<string>(CommonProperties.TemplateId),
-                ["containerId"] = container.Id
-            }
-        });
-
         // A loot happens once in an item's life: the first player to take it out of the
         // remains of the mob that carried it. Nothing done with the item afterward repeats it.
+        // It is announced before the pickup, so a quest stage that the pickup opens cannot
+        // count the same take as a loot.
         if (lootedFrom != null)
         {
             _eventBus.Publish(new GameEvent
@@ -158,6 +146,20 @@ public class InventoryManager : IQuestInventoryService
                 }
             });
         }
+
+        _eventBus.Publish(new GameEvent
+        {
+            Type = "entity.item.picked_up",
+            SourceEntityId = taker.Id,
+            TargetEntityId = item.Id,
+            RoomId = taker.LocationRoomId,
+            Data =
+            {
+                ["itemName"] = item.Name,
+                ["templateId"] = item.GetProperty<string>(CommonProperties.TemplateId),
+                ["containerId"] = container.Id
+            }
+        });
         return true;
     }
 

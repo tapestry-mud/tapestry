@@ -116,11 +116,12 @@ public class QuestObjectiveWatcher
 
     private void OnMobKilled(GameEvent evt)
     {
-        if (evt.SourceEntityId == null) { return; }
-        if (!evt.Data.TryGetValue("templateId", out var templateId) || templateId is not string mobTemplate) { return; }
         // A pack that owns combat may already have named everyone who took part.
         // An announcement that names no victim cannot have been spoken for.
-        _questService.CloseKill(evt.TargetEntityId ?? Guid.NewGuid(), mobTemplate, evt.SourceEntityId);
+        _questService.CloseKill(
+            evt.TargetEntityId ?? Guid.NewGuid(),
+            evt.Data.GetValueOrDefault("templateId") as string,
+            evt.SourceEntityId);
     }
 
     private void OnKillStruck(GameEvent evt)
@@ -134,11 +135,18 @@ public class QuestObjectiveWatcher
     // Published by a script, so the ids arrive as text in the data.
     private void OnKillCredit(GameEvent evt)
     {
-        if (!Guid.TryParse(evt.Data.GetValueOrDefault("playerId")?.ToString(), out var playerId)) { return; }
         if (!Guid.TryParse(evt.Data.GetValueOrDefault("victimId")?.ToString(), out var victimId)) { return; }
         if (evt.Data.GetValueOrDefault("templateId")?.ToString() is not { Length: > 0 } mobTemplate) { return; }
 
-        _questService.CreditKill(victimId, mobTemplate, playerId);
+        // A credit with no player is the pack saying its rules left nobody eligible.
+        if (Guid.TryParse(evt.Data.GetValueOrDefault("playerId")?.ToString(), out var playerId))
+        {
+            _questService.CreditKill(victimId, mobTemplate, playerId);
+        }
+        else
+        {
+            _questService.SpeakForKill(victimId);
+        }
     }
 
     // The inventory publishes this once in an item's life, so there is nothing to count
