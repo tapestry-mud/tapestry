@@ -413,51 +413,82 @@ public class QuestService
         }
     }
 
-    // Kills a pack has already credited, until the engine's own announcement of that kill arrives.
-    private readonly HashSet<Guid> _creditedKills = new();
-
-    /// <summary>
-    /// Counts one kill toward kill objectives. A shared objective counts for everyone who took
-    /// part, a personal one for the killer alone. The pack that owns combat decides who took
-    /// part and calls this before it pays experience, so a quest that the experience opens
-    /// cannot claim the kill that opened it. A second call for the same victim does nothing.
-    /// </summary>
-    /// <returns>False when this victim was already credited.</returns>
-    public bool CreditKill(Guid victimId, string mobTemplateId, Guid? killerId, IEnumerable<Guid> participants)
+    // A kill between the engine's first word on it (combat.kill) and its last (mob.killed).
+    private sealed class OpenKill
     {
-        if (!_creditedKills.Add(victimId))
-        {
-            return false;
-        }
+        public Guid? Killer;
+        public bool PackSpoke;
+        public readonly HashSet<Guid> Credited = new();
+    }
 
-        var everyone = participants.ToList();
-        if (killerId.HasValue)
-        {
-            everyone.Add(killerId.Value);
-        }
+    private readonly Dictionary<Guid, OpenKill> _openKills = new();
 
-        foreach (var playerId in everyone.Distinct().ToList())
+    private OpenKill? Open(Guid victimId)
+    {
+        if (_openKills.TryGetValue(victimId, out var kill))
         {
-            if (_world?.GetEntity(playerId) is { } entity && entity.Type != EntityTypes.Player)
-            {
-                continue;
-            }
-            AdvanceMatchingObjectives(
-                playerId,
-                "kill",
-                objective => objective.Target == mobTemplateId && (!objective.IsPersonal || playerId == killerId));
+            return kill;
         }
-        return true;
+        // Only a mob that is really there opens a kill, so a stray id cannot pile up here.
+        if (_world != null && _world.GetEntity(victimId)?.Type != EntityTypes.Npc)
+        {
+            return null;
+        }
+        return _openKills[victimId] = new OpenKill();
+    }
+
+    /// <summary>The engine saw who struck the killing blow. Nothing is credited yet.</summary>
+    public void NoteKiller(Guid victimId, Guid killerId)
+    {
+        if (Open(victimId) is { } kill)
+        {
+            kill.Killer = killerId;
+        }
     }
 
     /// <summary>
-    /// The engine has announced this kill, so nothing more will be credited for it.
-    /// Credits the killer alone if no pack spoke first.
+    /// The pack that owns combat says this player took part in the kill. A shared kill
+    /// objective counts for every player it names, a personal one only for the killer. The
+    /// pack says so before it pays experience, so a quest that the experience opens cannot
+    /// claim the kill that opened it. Once a pack has spoken for a kill its word is final:
+    /// a killer it leaves out gets nothing.
+    /// </summary>
+    public void CreditKill(Guid victimId, string mobTemplateId, Guid playerId)
+    {
+        if (Open(victimId) is not { } kill)
+        {
+            return;
+        }
+
+        kill.PackSpoke = true;
+        if (_world?.GetEntity(playerId) is { } entity && entity.Type != EntityTypes.Player)
+        {
+            return;
+        }
+        if (kill.Credited.Add(playerId))
+        {
+            CountKill(playerId, mobTemplateId, isKiller: playerId == kill.Killer);
+        }
+    }
+
+    /// <summary>
+    /// The engine's last word on a kill. If no pack spoke for it, the killer alone is credited.
     /// </summary>
     public void CloseKill(Guid victimId, string mobTemplateId, Guid? killerId)
     {
-        CreditKill(victimId, mobTemplateId, killerId, []);
-        _creditedKills.Remove(victimId);
+        var packSpoke = _openKills.Remove(victimId, out var kill) && kill.PackSpoke;
+        if (!packSpoke && killerId.HasValue)
+        {
+            CountKill(killerId.Value, mobTemplateId, isKiller: true);
+        }
+    }
+
+    private void CountKill(Guid playerId, string mobTemplateId, bool isKiller)
+    {
+        AdvanceMatchingObjectives(
+            playerId,
+            "kill",
+            objective => objective.Target == mobTemplateId && (isKiller || !objective.IsPersonal));
     }
 
     /// <summary>

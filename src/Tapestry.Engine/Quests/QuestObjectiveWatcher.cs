@@ -27,6 +27,12 @@ public class QuestObjectiveWatcher
 
     public void Start()
     {
+        // A kill is announced twice by the engine: combat.kill first, mob.killed last. The
+        // pack that owns combat pays for the kill in between, and names who took part by
+        // publishing combat.kill.credit once per player. Hearing combat.kill ahead of every
+        // pack is how the killer is known by the time those arrive.
+        _eventBus.Subscribe("combat.kill", OnKillStruck, priority: 1000);
+        _eventBus.Subscribe("combat.kill.credit", OnKillCredit);
         _eventBus.Subscribe("mob.killed", OnMobKilled);
         _eventBus.Subscribe("entity.item.picked_up", OnItemPickedUp);
         _eventBus.Subscribe("entity.item.looted", OnItemLooted);
@@ -112,9 +118,27 @@ public class QuestObjectiveWatcher
     {
         if (evt.SourceEntityId == null) { return; }
         if (!evt.Data.TryGetValue("templateId", out var templateId) || templateId is not string mobTemplate) { return; }
-        // A pack that owns combat may already have credited everyone who took part.
-        // An announcement that names no victim cannot have been.
+        // A pack that owns combat may already have named everyone who took part.
+        // An announcement that names no victim cannot have been spoken for.
         _questService.CloseKill(evt.TargetEntityId ?? Guid.NewGuid(), mobTemplate, evt.SourceEntityId);
+    }
+
+    private void OnKillStruck(GameEvent evt)
+    {
+        if (evt.SourceEntityId.HasValue && evt.TargetEntityId.HasValue)
+        {
+            _questService.NoteKiller(evt.TargetEntityId.Value, evt.SourceEntityId.Value);
+        }
+    }
+
+    // Published by a script, so the ids arrive as text in the data.
+    private void OnKillCredit(GameEvent evt)
+    {
+        if (!Guid.TryParse(evt.Data.GetValueOrDefault("playerId")?.ToString(), out var playerId)) { return; }
+        if (!Guid.TryParse(evt.Data.GetValueOrDefault("victimId")?.ToString(), out var victimId)) { return; }
+        if (evt.Data.GetValueOrDefault("templateId")?.ToString() is not { Length: > 0 } mobTemplate) { return; }
+
+        _questService.CreditKill(victimId, mobTemplate, playerId);
     }
 
     // The inventory publishes this once in an item's life, so there is nothing to count

@@ -6,8 +6,9 @@ using Tapestry.Shared;
 namespace Tapestry.Engine.Tests.Quests;
 
 /// <summary>
-/// Who a kill counts for. The pack that owns combat says who took part. The engine credits
-/// them, and falls back to the killer alone when nobody says.
+/// Who a kill counts for. The pack that owns combat says who took part by publishing
+/// combat.kill.credit once per player, between the engine's two announcements of the kill.
+/// The engine credits them, and falls back to the killer alone when no pack speaks.
 /// </summary>
 public class QuestKillCreditTests
 {
@@ -42,14 +43,30 @@ public class QuestKillCreditTests
     private int Wolves(Entity who) =>
         _bench.States.Get(who.Id)?.Active.FirstOrDefault(q => q.QuestId == "village:hunt")?.Objectives.Single().Current ?? 0;
 
-    /// <summary>The engine's own announcement, as CombatManager publishes it after the pack has had its say.</summary>
-    private void Announce(Entity killer)
+    /// <summary>The engine's first word on a kill, before any pack has paid for it.</summary>
+    private void Struck(Entity killer, Entity? victim = null)
+    {
+        _bench.Bus.Publish(new GameEvent { Type = "combat.kill", SourceEntityId = killer.Id, TargetEntityId = (victim ?? _wolf).Id });
+    }
+
+    /// <summary>The pack naming one player who took part, as a script publishes it: ids as text.</summary>
+    private void Credit(Entity who, Entity? victim = null)
+    {
+        _bench.Bus.Publish(new GameEvent
+        {
+            Type = "combat.kill.credit",
+            Data = { ["playerId"] = who.Id.ToString(), ["victimId"] = (victim ?? _wolf).Id.ToString(), ["templateId"] = Wolf },
+        });
+    }
+
+    /// <summary>The engine's last word on a kill, after the pack has had its say.</summary>
+    private void Announce(Entity killer, Entity? victim = null)
     {
         _bench.Bus.Publish(new GameEvent
         {
             Type = "mob.killed",
             SourceEntityId = killer.Id,
-            TargetEntityId = _wolf.Id,
+            TargetEntityId = (victim ?? _wolf).Id,
             Data = { ["templateId"] = Wolf },
         });
     }
@@ -61,10 +78,14 @@ public class QuestKillCreditTests
         Take(Player);
         Take(_friend);
 
-        _bench.Service.CreditKill(_wolf.Id, Wolf, Player.Id, [Player.Id, _friend.Id, _friend.Id]);
+        Struck(Player);
+        Credit(Player);
+        Credit(_friend);
+        Credit(_friend);
+        Announce(Player);
 
         Wolves(Player).Should().Be(1);
-        Wolves(_friend).Should().Be(1, "a name listed twice is still one kill");
+        Wolves(_friend).Should().Be(1, "a player named twice is still one kill");
     }
 
     [Fact]
@@ -74,33 +95,29 @@ public class QuestKillCreditTests
         Take(Player);
         Take(_friend);
 
-        _bench.Service.CreditKill(_wolf.Id, Wolf, Player.Id, [Player.Id, _friend.Id]);
+        Struck(Player);
+        Credit(Player);
+        Credit(_friend);
+        Announce(Player);
 
         Wolves(Player).Should().Be(1);
         Wolves(_friend).Should().Be(0);
     }
 
     [Fact]
-    public void TheKiller_IsCredited_EvenIfThePackLeftThemOffTheList()
+    public void ThePacksWordIsFinal_AKillerItLeftOutGetsNothing()
     {
+        // The pack may have its own reasons, such as a rule against idle farming.
         Hunt();
         Take(Player);
+        Take(_friend);
 
-        _bench.Service.CreditKill(_wolf.Id, Wolf, Player.Id, [_friend.Id]);
-
-        Wolves(Player).Should().Be(1);
-    }
-
-    [Fact]
-    public void AKillThePackCredited_IsNotCountedAgain_WhenTheEngineAnnouncesIt()
-    {
-        Hunt();
-        Take(Player);
-
-        _bench.Service.CreditKill(_wolf.Id, Wolf, Player.Id, [Player.Id]);
+        Struck(Player);
+        Credit(_friend);
         Announce(Player);
 
-        Wolves(Player).Should().Be(1);
+        Wolves(Player).Should().Be(0);
+        Wolves(_friend).Should().Be(1);
     }
 
     [Fact]
@@ -110,6 +127,7 @@ public class QuestKillCreditTests
         Take(Player);
         Take(_friend);
 
+        Struck(Player);
         Announce(Player);
 
         Wolves(Player).Should().Be(1);
@@ -123,7 +141,8 @@ public class QuestKillCreditTests
         // the kill after that. The quest that just opened must not count the kill that opened it.
         Hunt();
 
-        _bench.Service.CreditKill(_wolf.Id, Wolf, Player.Id, [Player.Id]);
+        Struck(Player);
+        Credit(Player);
         Take(Player);
         Announce(Player);
 
@@ -135,25 +154,43 @@ public class QuestKillCreditTests
     {
         Hunt();
         Take(Player);
-
-        _bench.Service.CreditKill(_wolf.Id, Wolf, Player.Id, [Player.Id]);
-        Announce(Player);
         var second = new Entity("npc", "a wolf");
         _bench.World.TrackEntity(second);
-        _bench.Service.CreditKill(second.Id, Wolf, Player.Id, [Player.Id]);
+
+        Struck(Player);
+        Credit(Player);
+        Announce(Player);
+        Struck(Player, second);
+        Credit(Player, second);
+        Announce(Player, second);
 
         Wolves(Player).Should().Be(2);
     }
 
     [Fact]
-    public void AMobOnTheList_GetsNoCredit()
+    public void AMobNamedByThePack_GetsNoCredit()
     {
         Hunt();
         var pet = new Entity("npc", "a hound");
         _bench.World.TrackEntity(pet);
 
-        _bench.Service.CreditKill(_wolf.Id, Wolf, Player.Id, [pet.Id]);
+        Struck(Player);
+        Credit(pet);
+        Announce(Player);
 
         _bench.States.Get(pet.Id).Should().BeNull();
+    }
+
+    [Fact]
+    public void ACreditThatNamesNothingReal_IsIgnored()
+    {
+        Hunt();
+        Take(Player);
+
+        _bench.Bus.Publish(new GameEvent { Type = "combat.kill.credit" });
+        _bench.Bus.Publish(new GameEvent { Type = "combat.kill.credit", Data = { ["playerId"] = Player.Id.ToString(), ["victimId"] = "not-an-id", ["templateId"] = Wolf } });
+        Credit(Player, new Entity("npc", "a wolf nobody is tracking"));
+
+        Wolves(Player).Should().Be(0);
     }
 }
