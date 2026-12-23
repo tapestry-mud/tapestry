@@ -120,7 +120,7 @@ public sealed class InteractionService
     /// What to say when no interaction ran and no command took the input. True when
     /// something was said, so the router does not say "Huh?".
     /// </summary>
-    public bool TellFallback(Guid playerId, Attempt? attempt, string command)
+    public bool TellFallback(Guid playerId, Attempt? attempt, string command, IReadOnlyList<string>? arguments = null)
     {
         if (attempt != null)
         {
@@ -135,12 +135,21 @@ public sealed class InteractionService
             }
         }
 
-        if (_registry.KnowsVerb(command) && _world.GetEntity(playerId)?.Type == EntityTypes.Player)
+        var word = InteractionRegistry.Words(command).FirstOrDefault();
+        var player = _world.GetEntity(playerId);
+        if (word == null || player?.Type != EntityTypes.Player || !_registry.KnowsVerb(word))
         {
-            _messenger.Tell(playerId, NotHere);
-            return true;
+            return false;
         }
-        return false;
+
+        // The verb alone, standing at something it works on: it needs a noun. Said only for
+        // what the player could be told about anyway, so it gives away no puzzle.
+        var alone = arguments == null || arguments.Count == 0;
+        var needsNoun = alone && InReach(player).Any(c =>
+            c.Interaction.NounFromTarget && !c.Interaction.Hidden && c.Interaction.Words[0] == word
+            && c.Interaction.Check(player, c.Target) is { Applies: true, Repeat: false });
+        _messenger.Tell(playerId, needsNoun ? char.ToUpperInvariant(word[0]) + word[1..] + " what?\r\n" : NotHere);
+        return true;
     }
 
     /// <summary>
@@ -166,7 +175,7 @@ public sealed class InteractionService
             }
             var exact = words[0] == interaction.Words[0];
             var found = interaction.NounFromTarget
-                ? ByKeyword(group, words)
+                ? ByKeyword(player, group, words)
                 : ByPhrase(group, words, interaction);
             if (found != null)
             {
@@ -177,10 +186,10 @@ public sealed class InteractionService
         return Ordered(matches);
     }
 
-    /// <summary>What this player could usefully do here, for clients and for text. Hidden ones are never in it.</summary>
     /// <summary>False when no pack declared any interaction, so there is nothing to list anywhere.</summary>
     public bool HasAny => !_registry.IsEmpty;
 
+    /// <summary>What this player could usefully do here, for clients and for text. Hidden ones are never in it.</summary>
     public IReadOnlyList<InteractionListing> ListFor(Entity player)
     {
         if (_registry.IsEmpty || player.Type != EntityTypes.Player)
@@ -255,15 +264,15 @@ public sealed class InteractionService
         return (nearest.Target, nearest.Reach);
     }
 
-    private static (Entity? Target, int Reach)? ByKeyword(
-        IEnumerable<(Interaction Interaction, Entity? Target, int Reach)> inReach, string[] words)
+    private (Entity? Target, int Reach)? ByKeyword(
+        Entity player, IEnumerable<(Interaction Interaction, Entity? Target, int Reach)> inReach, string[] words)
     {
         if (words.Length < 2)
         {
             return null;
         }
         var nouns = words[1..];
-        var ordinal = 1;
+        int? ordinal = null;
         var dot = nouns[0].IndexOf('.');
         if (dot > 0 && int.TryParse(nouns[0][..dot], out var n) && n >= 1)
         {
@@ -271,13 +280,31 @@ public sealed class InteractionService
             nouns[0] = nouns[0][(dot + 1)..];
         }
 
-        var named = inReach
-            .Where(c => c.Target != null && nouns.All(noun => noun.Length > 0 && ArgResolver.MatchesInput(c.Target, noun)))
-            .OrderBy(c => c.Reach)
-            .Skip(ordinal - 1)
-            .Take(1)
-            .ToList();
-        return named.Count == 0 ? null : (named[0].Target, named[0].Reach);
+        bool Named(Entity entity) => nouns.All(noun => noun.Length > 0 && ArgResolver.MatchesInput(entity, noun));
+
+        // With no number the player means the nearest thing of that name this works on.
+        if (ordinal == null)
+        {
+            var nearest = inReach.Where(c => c.Target != null && Named(c.Target)).OrderBy(c => c.Reach).Take(1).ToList();
+            return nearest.Count == 0 ? null : (nearest[0].Target, nearest[0].Reach);
+        }
+
+        // With a number, 2.STONE is the same stone every command would pick: counted among
+        // everything of that name, what is held first, then what is in the room.
+        var counted = player.Contents.Where(Named).Skip(ordinal.Value - 1).FirstOrDefault()
+            ?? Seen(player).Where(Named).Skip(ordinal.Value - 1).FirstOrDefault();
+        var hit = inReach.Where(c => counted != null && ReferenceEquals(c.Target, counted)).Take(1).ToList();
+        return hit.Count == 0 ? null : (hit[0].Target, hit[0].Reach);
+    }
+
+    private IEnumerable<Entity> Seen(Entity player)
+    {
+        var room = player.LocationRoomId == null ? null : _world.GetRoom(player.LocationRoomId);
+        if (room == null)
+        {
+            return [];
+        }
+        return room.Entities.Where(e => _visibility == null || _visibility.CanSee(player, e)).ToList();
     }
 
     private static bool IsAbbreviationOf(string typed, string word)

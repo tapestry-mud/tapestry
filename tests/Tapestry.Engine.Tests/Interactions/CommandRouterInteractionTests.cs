@@ -243,4 +243,65 @@ public class CommandRouterInteractionTests
         bench.Type("haul rope");
         bench.Ran.Should().Equal(["haul"], "a battle interaction still runs in an ordinary fight");
     }
+
+    [Fact]
+    public void AFreeInteraction_RunsWhileASwellIsOpen()
+    {
+        var bench = new InteractionBench(inSwell: _ => true, inCombat: _ => true);
+        bench.Add("knock", InteractionPlace.Room, bench.Graves.Id, verb: "knock");
+
+        bench.Type("knock");
+
+        bench.Ran.Should().Equal("knock");
+    }
+
+    [Fact]
+    public void AnAdminsOwnCommandWord_GoesToTheCommandForAnAdmin_AndToTheInteractionForAPlayer()
+    {
+        Command("pu", roles: ["admin"]);
+        _bench.Add("rope", InteractionPlace.Room, _bench.Graves.Id, verb: "pull rope");
+
+        _bench.Type("pu rope");
+        _bench.Ran.Should().Equal(["rope"], "to a player there is no PU command, so the abbreviation is theirs");
+        _commandsRun.Should().BeEmpty();
+
+        _bench.Player.AddRole("admin");
+        _bench.Type("pu rope");
+        _commandsRun.Should().Equal("pu:rope");
+        _bench.Ran.Should().HaveCount(1, "an abbreviation never beats a command's own word");
+    }
+
+    [Fact]
+    public void AVerbAlone_AtTheThing_AsksWhat()
+    {
+        _bench.Add("rub", InteractionPlace.Item, "village:headstone", verb: "rub");
+        _bench.Put(_bench.Graves, EntityTypes.Item, "village:headstone", "a weathered headstone", "stone");
+
+        _bench.Type("rub");
+
+        _bench.Ran.Should().BeEmpty();
+        _bench.Heard.Should().Contain("Rub what?\r\n").And.NotContain(InteractionService.NotHere);
+    }
+
+    [Fact]
+    public void AVerbAlone_AsksNothing_WhenItWouldDoNothingForThisPlayer()
+    {
+        _bench.Add("rub", InteractionPlace.Item, "village:headstone", verb: "rub", check: _ => InteractionCheck.None);
+        _bench.Put(_bench.Graves, EntityTypes.Item, "village:headstone", "a weathered headstone", "stone");
+
+        _bench.Type("rub");
+
+        _bench.Heard.Should().Contain(InteractionService.NotHere).And.NotContain("what?");
+    }
+
+    [Fact]
+    public void AKnownVerb_WithAStopAfterIt_IsStillKnown()
+    {
+        _bench.Add("track", InteractionPlace.Room, _bench.Orchard.Id, verb: "track");
+
+        _bench.Type("track.");
+
+        _bench.Heard.Should().Contain(InteractionService.NotHere);
+        _bench.BadInput.GetEntries().Should().BeEmpty();
+    }
 }

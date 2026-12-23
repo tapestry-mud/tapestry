@@ -158,12 +158,31 @@ public sealed class QuestValidator
             void Problem(string message) =>
                 _problems.Add(interaction.Owner, interaction.Lenient, interaction.SourceFile, $"interaction '{interaction.Name}' {message}");
 
+            if (interaction.Source != QuestInteractions.QuestSource)
+            {
+                var (kind, exists) = interaction.Place switch
+                {
+                    InteractionPlace.Room => ("room", _catalog.RoomExists(interaction.PlaceId)),
+                    InteractionPlace.Npc => ("NPC", _catalog.MobExists(interaction.PlaceId)),
+                    _ => ("item", _catalog.ItemExists(interaction.PlaceId)),
+                };
+                if (!exists)
+                {
+                    Problem($"is attached to {kind} '{interaction.PlaceId}', which does not exist");
+                }
+            }
+
             if (interaction.Command != null)
             {
                 var watched = ExactCommand(interaction.Command);
                 if (watched == null)
                 {
                     Problem($"watches '{interaction.Command}', but there is no such command");
+                }
+                else if (!watched.Keyword.Equals(interaction.Command, StringComparison.OrdinalIgnoreCase))
+                {
+                    // The event carries the command's own word, so an alias would never match.
+                    Problem($"watches '{interaction.Command}', which is an alias. Name the command itself: '{watched.Keyword}'");
                 }
                 else if (!watched.ReportsSuccess)
                 {
@@ -172,6 +191,10 @@ public sealed class QuestValidator
                 continue;
             }
 
+            if (interaction.Words.Length == 0)
+            {
+                continue;
+            }
             var word = interaction.Words[0];
             var shadowed = ExactCommand(word);
             if (shadowed == null)
@@ -304,6 +327,10 @@ public sealed class QuestValidator
             {
                 Problem("has both offer.verb and offer.command, and an offer is one or the other");
             }
+            if (QuestInteractions.HasNoWords(quest.Offer.Verb))
+            {
+                Problem("has an offer.verb with no words in it");
+            }
             if ((byVerb || byCommand) && string.IsNullOrWhiteSpace(quest.Giver) && string.IsNullOrEmpty(quest.Offer.Item))
             {
                 Problem("has an offer by verb or command, but neither a giver or an item to do it to");
@@ -411,6 +438,10 @@ public sealed class QuestValidator
                         if (string.IsNullOrWhiteSpace(objective.Verb) == string.IsNullOrWhiteSpace(objective.Command))
                         {
                             Problem($"{where} is an act and needs a verb or a command, and not both");
+                        }
+                        if (QuestInteractions.HasNoWords(objective.Verb))
+                        {
+                            Problem($"{where} has a verb with no words in it");
                         }
                         if (QuestInteractions.PlaceOf(objective.Room, objective.Npc, objective.Item) == null)
                         {

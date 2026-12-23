@@ -17,7 +17,7 @@ public class RoomActionsHandler : IGmcpPackageHandler
     // The player's own state changed, so only their list can have.
     private static readonly string[] PlayerEvents =
     [
-        "player.moved", "quest.started", "quest.objective.advanced", "quest.stage.advanced",
+        "player.moved", "combat.flee", "quest.started", "quest.objective.advanced", "quest.stage.advanced",
         "quest.completed", "quest.abandoned", "interaction.performed",
     ];
 
@@ -58,21 +58,25 @@ public class RoomActionsHandler : IGmcpPackageHandler
             });
         }
 
+        // The same event is published when an NPC walks. Then the players in the room it
+        // left and the room it entered may each see a different list.
+        _eventBus.Subscribe("player.moved", evt =>
+        {
+            if (evt.SourceEntityId is not { } id || _world.GetEntity(id) is not { } walker
+                || walker.Type == EntityTypes.Player)
+            {
+                return;
+            }
+            UpdateRoom(evt.Data.GetValueOrDefault("old_room_id") as string);
+            UpdateRoom(evt.Data.GetValueOrDefault("new_room_id") as string ?? evt.RoomId);
+        });
+
         foreach (var type in RoomEvents)
         {
             _eventBus.Subscribe(type, evt =>
             {
-                var roomId = evt.RoomId
-                    ?? (evt.SourceEntityId is { } id ? _world.GetEntity(id)?.LocationRoomId : null);
-                var room = roomId == null ? null : _world.GetRoom(roomId);
-                if (room == null)
-                {
-                    return;
-                }
-                foreach (var player in room.Entities.Where(e => e.Type == EntityTypes.Player).ToList())
-                {
-                    Update(player);
-                }
+                UpdateRoom(evt.RoomId
+                    ?? (evt.SourceEntityId is { } id ? _world.GetEntity(id)?.LocationRoomId : null));
             });
         }
 
@@ -91,6 +95,19 @@ public class RoomActionsHandler : IGmcpPackageHandler
         var listings = _interactions.ListFor(player);
         _lastSent[player.Id] = Signature(listings);
         _connectionManager.Send(connectionId, Package, Payload(listings));
+    }
+
+    private void UpdateRoom(string? roomId)
+    {
+        var room = roomId == null || !_interactions.HasAny ? null : _world.GetRoom(roomId);
+        if (room == null)
+        {
+            return;
+        }
+        foreach (var player in room.Entities.Where(e => e.Type == EntityTypes.Player).ToList())
+        {
+            Update(player);
+        }
     }
 
     // Sent only when it differs from what the player last got. Quest steps fire several

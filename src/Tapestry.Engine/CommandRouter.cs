@@ -60,7 +60,7 @@ public class CommandRouter
 
         if (registration == null)
         {
-            if (_interactions != null && _interactions.TellFallback(ctx.PlayerEntityId, attempt, ctx.Command))
+            if (_interactions != null && _interactions.TellFallback(ctx.PlayerEntityId, attempt, ctx.Command, ctx.Args))
             {
                 return;
             }
@@ -87,7 +87,7 @@ public class CommandRouter
             if (!hasAny)
             {
                 // To this player the command does not exist, so an interaction may still answer.
-                if (_interactions != null && _interactions.TellFallback(ctx.PlayerEntityId, attempt, ctx.Command))
+                if (_interactions != null && _interactions.TellFallback(ctx.PlayerEntityId, attempt, ctx.Command, ctx.Args))
                 {
                     return;
                 }

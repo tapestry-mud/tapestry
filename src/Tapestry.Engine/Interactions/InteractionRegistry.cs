@@ -51,6 +51,12 @@ public sealed class InteractionRegistry
                 $"interaction '{interaction.Name}' from '{interaction.Owner}' is not attached to anything");
         }
 
+        if (hasVerb && Words(interaction.Verb).Length == 0)
+        {
+            throw new ArgumentException(
+                $"interaction '{interaction.Name}' from '{interaction.Owner}' has a verb with no words in it");
+        }
+
         _gate?.AssertCommitScope("interaction", interaction.Name);
 
         interaction.Words = Words(interaction.Verb);

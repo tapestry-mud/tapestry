@@ -278,11 +278,6 @@ public class QuestService
         return true;
     }
 
-    /// <summary>
-    /// Fires a respond or act objective the player just triggered: its condition, then its
-    /// effects, all or none. Keeps working after the objective is complete for as long as its
-    /// stage is current, so a lost errand item can be fetched again.
-    /// </summary>
     /// <summary>Asks what <see cref="FireTrigger"/> would do, without doing it.</summary>
     public TriggerReadiness ReadyToTrigger(Entity player, string questId, string objectiveId)
     {
@@ -305,6 +300,11 @@ public class QuestService
         return done ? TriggerReadiness.ReadyAgain : TriggerReadiness.Ready;
     }
 
+    /// <summary>
+    /// Fires a respond or act objective the player just triggered: its condition, then its
+    /// effects, all or none. Keeps working after the objective is complete for as long as its
+    /// stage is current, so a lost errand item can be fetched again.
+    /// </summary>
     public TriggerOutcome FireTrigger(Entity player, string questId, string objectiveId, out string? refusal)
     {
         refusal = null;

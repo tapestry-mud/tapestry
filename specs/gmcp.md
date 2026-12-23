@@ -68,10 +68,10 @@ printed to the screen is available as structured data (README.md:162).
   - `Room.Info`, `Room.Nearby`, `Room.WrongDir` (RoomHandler.cs)
   - `Room.Actions` (RoomActionsHandler.cs) - `{ actions: [{ command, on, kind }] }`: what
     the player can do where they stand beyond ordinary commands. `command` is what to
-    type, `on` is the name of the NPC or item (null for a room), `kind` is `room`, `npc`
-    or `item`. Sent in the login burst (an empty list included) and again only when the
-    list changes: on a move, a quest step, an interaction, or an item picked up or dropped
-    in the room. An NPC walking in does not refresh it yet. Added 2026-12-23 on the
+    type, `on` is the name of the NPC or item (left out for a room), `kind` is `room`,
+    `npc` or `item`. Sent in the login burst (an empty list included) and again only when
+    the list changes: on a move or a flee, a quest step, an interaction, an item picked up
+    or dropped in the room, or an NPC walking into or out of the room. Added 2026-12-23 on the
     `feat/contextual-interactions` branch, not yet folded.
   - `Quest.List`, `Quest.Update`, `Quest.Complete`, `Quest.Abandon` (QuestHandler.cs)
   - `Notification.Show` (NotificationHandler.cs)

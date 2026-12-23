@@ -196,6 +196,10 @@ public class PackLoader : IPackManifestProvider
         var packNamespace = PackNamespace(manifest.Name);
         _packContext.CurrentPackDir = packDirectory;
         _packContext.CurrentPackNamespace = packNamespace;
+        if (manifest.Validation == "lenient")
+        {
+            _packContext.LenientPacks.Add(packNamespace);
+        }
 
         if (!string.IsNullOrEmpty(manifest.Content.WeatherZones))
         {

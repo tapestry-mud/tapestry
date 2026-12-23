@@ -121,8 +121,11 @@ the command list or help, and two packs may use the same verb without colliding.
   (src/Tapestry.Engine/Interactions/InteractionService.cs)
 - **Matching.** A verb of several words, and any verb on a room, is matched word for word
   with the same number of words. A one-word verb on an NPC or an item takes its noun from
-  that thing's own keywords and name, accepts `2.stone`, and needs a noun. Each typed word
-  may be an abbreviation of the word it stands for, as with commands.
+  that thing's own keywords and name, and needs a noun. With no number the noun means the
+  nearest thing of that name the verb works on. With a number (`2.stone`) it is counted
+  the way the `visible` argument type counts: among everything of that name, held things
+  first, then the room, so LOOK 2.STONE and RUB 2.STONE are the same stone. Each typed
+  word may be an abbreviation of the word it stands for, as with commands.
   (src/Tapestry.Engine/Interactions/InteractionService.cs)
 - **One input, one effect.** Matches are ordered: verb typed in full before abbreviated,
   then nearest reach, then higher priority, then earlier registered. The first one whose
@@ -138,6 +141,8 @@ the command list or help, and two packs may use the same verb without colliding.
   actor lacks its privilege role: an interaction in reach that had a line for this player
   says it; otherwise a word that is some interaction's verb somewhere gets
   "You can't do that here." and is not logged as bad input; otherwise "Huh?" as before.
+  A one-word verb typed with no noun, at a thing it would work on and may be listed for,
+  gets "Rub what?" instead.
   (src/Tapestry.Engine/CommandRouter.cs;
   src/Tapestry.Engine/Interactions/InteractionService.cs)
 - **Pace.** `free` (the default) always runs. `battle` is held while a swell is open for
@@ -158,7 +163,9 @@ the command list or help, and two packs may use the same verb without colliding.
 - **Boot checks** (after the seal, for interactions from any source): a verb whose first
   word is the exact keyword or alias of a privilege-gated command is a boot error. Sharing
   a first word with an ordinary command is allowed and logged once. A watched command must
-  exist and must report success. A lenient pack gets warnings instead.
+  exist, must be named by its keyword and not an alias, and must report success. A script
+  interaction must be attached to a room, NPC or item that exists (a quest's places are
+  checked with the quest). A lenient pack gets warnings instead.
   (src/Tapestry.Engine/Quests/QuestValidator.cs)
 - **Discovery.** `InteractionService.ListFor(player)` gives what would do something new
   for that player here, never a hidden one. It feeds GMCP `Room.Actions` and the script

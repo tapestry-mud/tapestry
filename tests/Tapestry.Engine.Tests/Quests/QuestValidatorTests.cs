@@ -536,4 +536,55 @@ public class QuestValidatorTests
 
         _problems.All.Should().ContainSingle().Which.Lenient.Should().BeTrue();
     }
+
+    [Fact]
+    public void AWatchedCommand_MustBeNamedByItsOwnWord_NotAnAlias()
+    {
+        var (validator, actions, _) = WithCommands();
+        actions.Register(Action("a", command: "ex"));
+
+        validator.Collect();
+
+        _problems.All.Should().ContainSingle().Which.Message.Should().Contain("'ex'").And.Contain("'examine'");
+    }
+
+    [Fact]
+    public void AVerbWithNoWords_IsALocatedProblem()
+    {
+        Quest("a", new QuestObjective { Id = "o", Type = "act", Verb = "?", Room = "village:mill" });
+        var offered = Quest("b");
+        offered.Giver = "village:miller";
+        offered.Offer = new QuestOffer { Verb = "..." };
+
+        var problems = Problems();
+
+        problems.Should().HaveCount(2);
+        problems.Should().Contain(p => p.Contains("'village:a'") && p.Contains("no words"));
+        problems.Should().Contain(p => p.Contains("'village:b'") && p.Contains("no words"));
+    }
+
+    [Fact]
+    public void AScriptsInteraction_MustBeAttachedToSomethingThatExists()
+    {
+        var (validator, actions, _) = WithCommands();
+        Tapestry.Engine.Interactions.Interaction At(string name, Tapestry.Engine.Interactions.InteractionPlace place, string id, string source) => new()
+        {
+            Name = name, Owner = "village", SourceFile = "scripts/actions.js", Source = source, Verb = "rub " + name,
+            Place = place, PlaceId = id,
+            Check = (_, _) => Tapestry.Engine.Interactions.InteractionCheck.Live, Run = (_, _) => { },
+        };
+        actions.Register(At("a", Tapestry.Engine.Interactions.InteractionPlace.Room, "village:nowhere", "script"));
+        actions.Register(At("b", Tapestry.Engine.Interactions.InteractionPlace.Npc, "village:nobody", "script"));
+        actions.Register(At("c", Tapestry.Engine.Interactions.InteractionPlace.Item, "village:nothing", "script"));
+        actions.Register(At("d", Tapestry.Engine.Interactions.InteractionPlace.Room, "village:mill", "script"));
+        actions.Register(At("e", Tapestry.Engine.Interactions.InteractionPlace.Room, "village:nowhere", "quest"));
+
+        validator.Collect();
+
+        var problems = _problems.All.Select(p => p.Message).ToList();
+        problems.Should().HaveCount(3, "a quest's own places are checked with the quest, and named there");
+        problems.Should().Contain(p => p.Contains("room 'village:nowhere'"));
+        problems.Should().Contain(p => p.Contains("NPC 'village:nobody'"));
+        problems.Should().Contain(p => p.Contains("item 'village:nothing'"));
+    }
 }

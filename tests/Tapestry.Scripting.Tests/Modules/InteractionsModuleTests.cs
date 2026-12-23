@@ -158,4 +158,37 @@ public class InteractionsModuleTests
         _bench.Ran.Should().Be("village");
         _bench.Policy.GetRegistrations("interaction").Should().HaveCount(2);
     }
+
+    [Fact]
+    public void AScriptInteraction_CarriesItsPacksLeniency_AndSaysItCameFromAScript()
+    {
+        _bench.Provider.GetService(typeof(PackContext)).As<PackContext>().LenientPacks.Add("loose");
+        _bench.Load("tapestry.interactions.register({ verb: 'knock', room: 'village:graves', handler: function() {} });", pack: "loose");
+        _bench.Load("tapestry.interactions.register({ verb: 'tap', room: 'village:graves', handler: function() {} });");
+        _bench.Seal();
+
+        var all = _bench.Provider.GetService(typeof(InteractionRegistry)).As<InteractionRegistry>().All;
+        all.Single(a => a.Verb == "knock").Lenient.Should().BeTrue();
+        all.Single(a => a.Verb == "tap").Lenient.Should().BeFalse();
+        all.Should().OnlyContain(a => a.Source == "script");
+    }
+
+    [Fact]
+    public void AWhenLine_EndsItsLine_EvenIfTheScriptForgot()
+    {
+        _bench.Load("tapestry.interactions.register({ verb: 'knock', room: 'village:graves', when: function() { return 'The door is gone.'; }, handler: function() {} });");
+        _bench.Seal();
+
+        _bench.Type("knock");
+
+        _bench.Heard.Should().Contain("The door is gone.\r\n");
+    }
+
+    [Fact]
+    public void AVerbWithNoWords_IsALocatedScriptError()
+    {
+        var load = () => _bench.Load("tapestry.interactions.register({ verb: '?', room: 'village:graves', handler: function() {} });");
+
+        load.Should().Throw<Exception>().Which.ToString().Should().Contain("has no words");
+    }
 }

@@ -64,6 +64,9 @@ public sealed class Interaction
     /// <summary>From a pack that boots with warnings where a strict pack would stop.</summary>
     public bool Lenient { get; init; }
 
+    /// <summary>What declared it: "quest" or "script". A quest checks its own places at boot.</summary>
+    public string Source { get; init; } = "";
+
     /// <summary>
     /// What the player types. A whole phrase ("pick apples") is matched word for word. A verb
     /// alone ("rub") on an NPC or an item takes its noun from that thing's keywords.

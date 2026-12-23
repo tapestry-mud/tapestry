@@ -566,4 +566,25 @@ public class QuestInteractionsTests
         built.Hidden.Should().BeTrue();
         built.Owner.Should().Be("village");
     }
+
+    [Fact]
+    public void BadlyFormedActs_AreLeftToTheBootCheck_AndNeverReachTheSeal()
+    {
+        // Two acts with one id would be two registrations with one name: a seal error that
+        // names no quest. A verb with no words would be refused by the registry the same way.
+        var quest = _bench.Add(new QuestDefinition
+        {
+            Id = "village:letter",
+            Name = "Letter",
+            Stages = [QuestBench.Stage("errand",
+                new QuestObjective { Id = "same", Type = "act", Verb = "rub stone", Room = "village:mill" },
+                new QuestObjective { Id = "same", Type = "act", Verb = "part flowers", Room = "village:mill" },
+                new QuestObjective { Id = "blank", Type = "act", Verb = "?!", Room = "village:mill" })],
+        });
+
+        var built = _interactions.InteractionsOf(quest).ToList();
+
+        built.Should().ContainSingle().Which.Verb.Should().Be("rub stone");
+        built.Single().Source.Should().Be("quest");
+    }
 }

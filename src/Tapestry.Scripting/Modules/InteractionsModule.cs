@@ -24,14 +24,18 @@ public class InteractionsModule : IJintApiModule
     private readonly ApiMessaging _messaging;
     private readonly ILogger<InteractionsModule> _logger;
 
+    private readonly PackContext? _packContext;
+
     public InteractionsModule(
         InteractionRegistry registry,
         InteractionService service,
         RegistrationPolicy registrationPolicy,
         World world,
         ApiMessaging messaging,
-        ILogger<InteractionsModule> logger)
+        ILogger<InteractionsModule> logger,
+        PackContext? packContext = null)
     {
+        _packContext = packContext;
         _registry = registry;
         _service = service;
         _registrationPolicy = registrationPolicy;
@@ -127,6 +131,10 @@ public class InteractionsModule : IJintApiModule
         var owner = engine.CurrentPackOwner();
         var sourceFile = engine.CurrentSourceFile();
         var words = string.Join(' ', InteractionRegistry.Words(verb));
+        if (verb != null && words.Length == 0)
+        {
+            throw new InvalidOperationException($"interaction '{label}': its verb has no words in it");
+        }
         var name = $"{owner}/{place.ToString().ToLowerInvariant()}:{placeId}/{(verb != null ? words : "on " + command!.ToLowerInvariant())}";
 
         var interaction = new Interaction
@@ -134,6 +142,8 @@ public class InteractionsModule : IJintApiModule
             Name = name,
             Owner = owner,
             SourceFile = sourceFile,
+            Source = "script",
+            Lenient = _packContext?.LenientPacks.Contains(owner) == true,
             Verb = verb,
             Command = command,
             Place = place,
@@ -154,7 +164,9 @@ public class InteractionsModule : IJintApiModule
                     {
                         return (bool)answer.ToObject()! ? InteractionCheck.Live : InteractionCheck.None;
                     }
-                    return answer.Type == Types.String ? InteractionCheck.Say(answer.ToString()) : InteractionCheck.None;
+                    return answer.Type == Types.String
+                        ? InteractionCheck.Say(Tapestry.Engine.Rules.BuiltinRules.TellText(answer.ToString()))
+                        : InteractionCheck.None;
                 }
                 catch (Exception ex)
                 {

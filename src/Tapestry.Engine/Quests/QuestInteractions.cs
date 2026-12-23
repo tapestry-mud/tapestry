@@ -63,17 +63,22 @@ public class QuestInteractions
     public IEnumerable<Interaction> InteractionsOf(QuestDefinition quest)
     {
         var owner = quest.PackNamespace ?? quest.PackName ?? "";
+        // Two objectives with one id would be two registrations with one name, which the seal
+        // refuses without naming the quest. The boot check names it; here the first one stands.
+        var names = new HashSet<string>(StringComparer.Ordinal);
         foreach (var stage in quest.Stages)
         {
             foreach (var objective in stage.Objectives.Where(o => o.Type == "act"))
             {
                 var place = PlaceOf(objective.Room, objective.Npc, objective.Item);
-                if (place == null || !ExactlyOne(objective.Verb, objective.Command))
+                if (place == null || !ExactlyOne(objective.Verb, objective.Command) || HasNoWords(objective.Verb)
+                    || !names.Add($"{owner}/quest:{quest.Id}/{stage.Id}/{objective.Id}"))
                 {
                     continue;
                 }
                 yield return new Interaction
                 {
+                    Source = QuestSource,
                     Name = $"{owner}/quest:{quest.Id}/{stage.Id}/{objective.Id}",
                     Owner = owner,
                     SourceFile = quest.SourceFile ?? "",
@@ -90,7 +95,7 @@ public class QuestInteractions
             }
         }
 
-        if (quest.Offer is { } offer && ExactlyOne(offer.Verb, offer.Command))
+        if (quest.Offer is { } offer && ExactlyOne(offer.Verb, offer.Command) && !HasNoWords(offer.Verb))
         {
             var place = !string.IsNullOrEmpty(offer.Item)
                 ? (InteractionPlace.Item, offer.Item)
@@ -99,6 +104,7 @@ public class QuestInteractions
             {
                 yield return new Interaction
                 {
+                    Source = QuestSource,
                     Name = $"{owner}/quest:{quest.Id}/offer",
                     Owner = owner,
                     SourceFile = quest.SourceFile ?? "",
@@ -115,6 +121,12 @@ public class QuestInteractions
             }
         }
     }
+
+    public const string QuestSource = "quest";
+
+    /// <summary>A verb was written, but nothing is left of it once punctuation is gone.</summary>
+    public static bool HasNoWords(string? verb) =>
+        !string.IsNullOrWhiteSpace(verb) && InteractionRegistry.Words(verb).Length == 0;
 
     public const string HintActive = "active";
     public const string HintNever = "never";
@@ -327,14 +339,6 @@ public class QuestInteractions
             found.AddRange(stage.Objectives.Where(o => o.Type == type).Select(o => (quest, o)));
         }
         return found;
-    }
-
-    private IEnumerable<(QuestDefinition Quest, QuestObjective Objective)> ActObjectives()
-    {
-        return _registry.All().SelectMany(quest => quest.Stages
-            .SelectMany(stage => stage.Objectives)
-            .Where(objective => objective.Type == "act")
-            .Select(objective => (quest, objective)));
     }
 
     private static bool IsPresent(Room room, string? templateId)

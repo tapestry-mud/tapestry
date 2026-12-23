@@ -166,4 +166,39 @@ public class InteractionReachTests
         both.Should().Throw<ArgumentException>();
         neither.Should().Throw<ArgumentException>();
     }
+
+    [Fact]
+    public void AnOrdinal_CountsEveryThingOfThatName_TheWayCommandsDo()
+    {
+        // LOOK 2.STONE and RUB 2.STONE must mean the same stone.
+        _bench.Add("rub", InteractionPlace.Item, "village:headstone", verb: "rub");
+        _bench.Put(_bench.Graves, EntityTypes.Item, "village:pebble", "a mossy stone", "stone");
+        var headstone = _bench.Put(_bench.Graves, EntityTypes.Item, "village:headstone", "a weathered headstone", "stone");
+
+        _bench.Service.Find(_bench.Player, ["rub", "2.stone"]).Single().Target.Should().BeSameAs(headstone);
+        Found("rub 1.stone").Should().BeEmpty("the first stone is the mossy one, and it cannot be rubbed");
+        _bench.Service.Find(_bench.Player, ["rub", "stone"]).Single().Target.Should().BeSameAs(headstone,
+            "with no number the player means the one that can be rubbed");
+    }
+
+    [Fact]
+    public void AnOrdinal_CountsWhatIsHeldBeforeWhatIsOnTheFloor()
+    {
+        _bench.Add("rub", InteractionPlace.Item, "village:headstone", verb: "rub");
+        _bench.Put(_bench.Graves, EntityTypes.Item, "village:headstone", "a weathered headstone", "stone");
+        var held = _bench.Carry("village:headstone", "a chip of headstone", "stone");
+
+        _bench.Service.Find(_bench.Player, ["rub", "1.stone"]).Single().Target.Should().BeSameAs(held);
+    }
+
+    [Theory]
+    [InlineData("?")]
+    [InlineData("...")]
+    [InlineData("  ")]
+    public void AVerbWithNoWords_IsRefused(string verb)
+    {
+        var add = () => _bench.Add("x", InteractionPlace.Room, _bench.Graves.Id, verb: verb);
+
+        add.Should().Throw<ArgumentException>();
+    }
 }

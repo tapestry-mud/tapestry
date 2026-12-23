@@ -48,8 +48,17 @@ public class RoomActionsHandlerTests
     private List<string> Sent() =>
         _wire.Sent.Where(s => s.Package == "Room.Actions").Select(s => JsonSerializer.Serialize(s.Payload)).ToList();
 
-    private void Publish(string type, Entity? source = null, string? roomId = null) =>
-        _bus.Publish(new GameEvent { Type = type, SourceEntityId = source?.Id, RoomId = roomId });
+    private void Publish(string type, Entity? source = null, string? roomId = null, Dictionary<string, object?>? data = null) =>
+        _bus.Publish(new GameEvent { Type = type, SourceEntityId = source?.Id, RoomId = roomId, Data = data ?? new() });
+
+    private void AddOnNpc(string verb, string templateId)
+    {
+        _registry.Register(new Interaction
+        {
+            Name = verb, Owner = "village", Verb = verb, Place = InteractionPlace.Npc, PlaceId = templateId,
+            Check = (_, _) => InteractionCheck.Live, Run = (_, _) => { },
+        });
+    }
 
     [Fact]
     public void TheBurst_ListsWhatCanBeDoneHere_AndNothingHidden()
@@ -135,7 +144,7 @@ public class RoomActionsHandlerTests
     }
 
     [Fact]
-    public void LoggingOut_ForgetsWhatWasSent_SoTheNextLoginIsToldAgain()
+    public void LoggingOut_DropsWhatWasRemembered()
     {
         Add("rub stone", _graves);
         _handler.SendBurst("conn-1", _player);
@@ -144,5 +153,42 @@ public class RoomActionsHandlerTests
         Publish("quest.started", _player);
 
         Sent().Should().HaveCount(2);
+    }
+
+    [Fact]
+    public void AnNpcWalkingInOrOut_UpdatesThePlayersInBothRooms()
+    {
+        AddOnNpc("salute", "village:miller");
+        var miller = new Entity(EntityTypes.Npc, "the miller");
+        miller.SetProperty(CommonProperties.TemplateId, "village:miller");
+        miller.AddKeyword("miller");
+        _world.TrackEntity(miller);
+        _orchard.AddEntity(miller);
+        _handler.SendBurst("conn-1", _player);
+        Sent().Last().Should().Be("""{"actions":[]}""");
+
+        _orchard.RemoveEntity(miller);
+        _graves.AddEntity(miller);
+        Publish("player.moved", miller, _graves.Id, new() { ["old_room_id"] = _orchard.Id, ["new_room_id"] = _graves.Id });
+        Sent().Last().Should().Contain("salute miller");
+
+        _graves.RemoveEntity(miller);
+        _orchard.AddEntity(miller);
+        Publish("player.moved", miller, _orchard.Id, new() { ["old_room_id"] = _graves.Id, ["new_room_id"] = _orchard.Id });
+        Sent().Last().Should().Be("""{"actions":[]}""");
+    }
+
+    [Fact]
+    public void Fleeing_SendsTheListOfTheRoomFledTo()
+    {
+        Add("rub stone", _graves);
+        Add("pick apples", _orchard);
+        _handler.SendBurst("conn-1", _player);
+
+        _graves.RemoveEntity(_player);
+        _orchard.AddEntity(_player);
+        Publish("combat.flee", _player, _graves.Id);
+
+        Sent().Last().Should().Contain("pick apples");
     }
 }
