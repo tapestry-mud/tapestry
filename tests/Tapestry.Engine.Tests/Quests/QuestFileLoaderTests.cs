@@ -237,4 +237,24 @@ public class QuestFileLoaderTests
 
         _quests.Get("village:duel")!.Stages[0].Objectives[0].IsPersonal.Should().BeTrue();
     }
+
+    [Fact]
+    public void ALootObjective_NamesItsItemAndItsMob_InPackShortIds()
+    {
+        Load("""
+            id: proof
+            name: Proof
+            stages:
+              - id: only
+                objectives:
+                  - id: pelt
+                    type: loot
+                    target: pelt
+                    from: wolf
+            """);
+
+        var objective = _quests.Get("village:proof")!.Stages[0].Objectives[0];
+        objective.Target.Should().Be("village:pelt");
+        objective.From.Should().Be("village:wolf");
+    }
 }

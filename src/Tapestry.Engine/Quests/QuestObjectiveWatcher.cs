@@ -29,6 +29,7 @@ public class QuestObjectiveWatcher
     {
         _eventBus.Subscribe("mob.killed", OnMobKilled);
         _eventBus.Subscribe("entity.item.picked_up", OnItemPickedUp);
+        _eventBus.Subscribe("entity.item.looted", OnItemLooted);
         _eventBus.Subscribe("entity.item.given", OnItemGiven);
         _eventBus.Subscribe("player.moved", OnPlayerMoved);
         _eventBus.Subscribe("ability.used", OnAbilityUsed);
@@ -114,6 +115,20 @@ public class QuestObjectiveWatcher
         // A pack that owns combat may already have credited everyone who took part.
         // An announcement that names no victim cannot have been.
         _questService.CloseKill(evt.TargetEntityId ?? Guid.NewGuid(), mobTemplate, evt.SourceEntityId);
+    }
+
+    // The inventory publishes this once in an item's life, so there is nothing to count
+    // twice here: no trade, drop, or trip back into a corpse produces another one.
+    private void OnItemLooted(GameEvent evt)
+    {
+        if (evt.SourceEntityId == null) { return; }
+        if (!evt.Data.TryGetValue("templateId", out var templateId) || templateId is not string itemTemplate) { return; }
+        var from = evt.Data.TryGetValue("from", out var mob) ? mob as string : null;
+
+        AdvanceMatchingObjectives(
+            evt.SourceEntityId.Value,
+            "loot",
+            obj => obj.Target == itemTemplate && (string.IsNullOrEmpty(obj.From) || obj.From == from));
     }
 
     private void OnItemPickedUp(GameEvent evt)

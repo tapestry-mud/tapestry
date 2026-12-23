@@ -198,6 +198,7 @@ public sealed class QuestFileLoader
             objective.Npc = FullOrNull(objective.Npc);
             objective.Room = FullOrNull(objective.Room);
             objective.On = FullOrNull(objective.On);
+            objective.From = FullOrNull(objective.From);
         }
 
         quest.PackDirectory = pack.Directory;

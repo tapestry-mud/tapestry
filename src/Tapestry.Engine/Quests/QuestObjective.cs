@@ -23,6 +23,12 @@ public class QuestObjective
     [YamlIgnore]
     public bool IsPersonal => string.Equals(Credit, CreditPersonal, StringComparison.Ordinal);
 
+    /// <summary>
+    /// loot: the mob the item must be looted from. Any mob when absent. A loot is the first
+    /// time a player takes an item out of the corpse of the mob that was carrying it.
+    /// </summary>
+    public string? From { get; set; }
+
     /// <summary>respond: the word the player says to <see cref="Npc"/>.</summary>
     public string? Say { get; set; }
 

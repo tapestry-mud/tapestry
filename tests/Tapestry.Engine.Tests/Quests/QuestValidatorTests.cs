@@ -370,4 +370,22 @@ public class QuestValidatorTests
         problems.Should().Contain(p => p.Contains("'typo'") && p.Contains("solo") && p.Contains("shared") && p.Contains("personal"));
         problems.Should().Contain(p => p.Contains("'walk'") && p.Contains("credit"));
     }
+
+    [Fact]
+    public void ALootObjective_NeedsARealItem_AndARealMobIfItNamesOne()
+    {
+        Quest("wheel",
+            new QuestObjective { Id = "fine", Type = "loot", Target = "village:hoop", From = "village:garrick" },
+            new QuestObjective { Id = "any", Type = "loot", Target = "village:hoop" },
+            new QuestObjective { Id = "bare", Type = "loot" },
+            new QuestObjective { Id = "ghost", Type = "loot", Target = "village:hoop", From = "village:nobody" },
+            new QuestObjective { Id = "held", Type = "collect", Target = "village:hoop", From = "village:garrick" });
+
+        var problems = Problems().ToList();
+
+        problems.Should().Contain(p => p.Contains("'bare'") && p.Contains("needs target"));
+        problems.Should().Contain(p => p.Contains("'ghost'") && p.Contains("village:nobody"));
+        problems.Should().Contain(p => p.Contains("'held'") && p.Contains("from") && p.Contains("loot"));
+        problems.Should().NotContain(p => p.Contains("'fine'") || p.Contains("'any'"));
+    }
 }

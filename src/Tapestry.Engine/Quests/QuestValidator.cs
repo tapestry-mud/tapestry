@@ -66,7 +66,7 @@ public sealed class QuestValidator
 {
     public static readonly IReadOnlySet<string> ObjectiveTypes = new HashSet<string>
     {
-        "kill", "collect", "deliver", "visit", "milestone", "respond", "act", "check", "drill", "use",
+        "kill", "collect", "loot", "deliver", "visit", "milestone", "respond", "act", "check", "drill", "use",
     };
 
     private readonly QuestRegistry _quests;
@@ -299,6 +299,14 @@ public sealed class QuestValidator
                         Requires(!string.IsNullOrEmpty(objective.Target), "target");
                         Need(_catalog.ItemExists(objective.Target), "item", objective.Target, where);
                         break;
+                    case "loot":
+                        Requires(!string.IsNullOrEmpty(objective.Target), "target");
+                        Need(_catalog.ItemExists(objective.Target), "item", objective.Target, where);
+                        if (!string.IsNullOrEmpty(objective.From))
+                        {
+                            Need(_catalog.MobExists(objective.From), "NPC", objective.From, where);
+                        }
+                        break;
                     case "deliver":
                         Requires(!string.IsNullOrEmpty(objective.Target) && !string.IsNullOrEmpty(objective.Npc), "target and npc");
                         Need(_catalog.ItemExists(objective.Target), "item", objective.Target, where);
@@ -339,6 +347,11 @@ public sealed class QuestValidator
                             Problem($"{where} is a drill, but NPC '{objective.Npc}' is not a drill partner. Give it encounter: drill.");
                         }
                         break;
+                }
+
+                if (objective.From != null && objective.Type != "loot")
+                {
+                    Problem($"{where} sets from, which only a loot objective has");
                 }
 
                 if (objective.Credit != null)
