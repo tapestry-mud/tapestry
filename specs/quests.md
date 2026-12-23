@@ -344,6 +344,19 @@ the `feat/quest-line` branch. That work added, in summary:
   counts what is held, so an item can be handed over. `loot` cannot be
   repeated by trading, dropping, or putting the item back.
   (src/Tapestry.Engine/Quests/QuestObjectiveWatcher.cs)
+- Quest words are interactions, not commands (2026-12-23, branch
+  `feat/contextual-interactions`; see command-dispatch.md). An `act`
+  objective names exactly one of `room`, `npc` or `item`, and either a
+  `verb` or a `command`. A `command` is an existing one that counts when it
+  succeeds on that thing. An offer may be made by `verb` or `command`, done
+  to `offer.item` or else to the giver. Both take `pace` (`free`, `battle`,
+  `calm`) and `hint` (`active`, `never`). `feedback` lines (`before`,
+  `blocked`, `after`) are what the act says when it would do nothing. The
+  loader records each one through the seal as kind `interaction`; no quest
+  word is registered as a command.
+  (src/Tapestry.Engine/Quests/QuestInteractions.cs,
+  src/Tapestry.Scripting/PackLoader.cs,
+  src/Tapestry.Engine/Quests/QuestValidator.cs)
 
 ---
 

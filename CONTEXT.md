@@ -213,6 +213,17 @@ The first time a player takes an item out of the corpse of the mob that was carr
 It happens once per item instance and publishes `entity.item.looted`. A `loot` objective
 counts loots. A `collect` objective counts what the player is holding.
 
+**Interaction**:
+Something a player can do only where it exists: a verb, or a watched command, attached to
+one room, NPC or item. It is not a command and is never in the command list. Quest `act`
+objectives and verb offers are interactions; scripts declare them with
+`tapestry.interactions.register`.
+_Avoid_: contextual command, quest verb, quest command
+
+**Reach**:
+What a player's interactions are looked for on, nearest first: what they hold, what is on
+the floor, the NPCs in the room, the room.
+
 **Drill**:
 The `drill` encounter preset: one real telegraph and window against a harmless partner,
 allowed in a safe room, one player at a time, over after a single beat. Ends with

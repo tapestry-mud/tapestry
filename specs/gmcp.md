@@ -66,6 +66,13 @@ printed to the screen is available as structured data (README.md:162).
   - `World.Display.Colors` (DisplayHandler.cs)
   - `World.Time`, `World.Weather` (WorldHandler.cs)
   - `Room.Info`, `Room.Nearby`, `Room.WrongDir` (RoomHandler.cs)
+  - `Room.Actions` (RoomActionsHandler.cs) - `{ actions: [{ command, on, kind }] }`: what
+    the player can do where they stand beyond ordinary commands. `command` is what to
+    type, `on` is the name of the NPC or item (null for a room), `kind` is `room`, `npc`
+    or `item`. Sent in the login burst (an empty list included) and again only when the
+    list changes: on a move, a quest step, an interaction, or an item picked up or dropped
+    in the room. An NPC walking in does not refresh it yet. Added 2026-12-23 on the
+    `feat/contextual-interactions` branch, not yet folded.
   - `Quest.List`, `Quest.Update`, `Quest.Complete`, `Quest.Abandon` (QuestHandler.cs)
   - `Notification.Show` (NotificationHandler.cs)
   - `Char.Login.Phase`, `Login.Prompt`, `Flow.Step`, `Flow.Help` (LoginHandler.cs)

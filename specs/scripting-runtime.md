@@ -192,6 +192,20 @@ Notes on two commonly misspelled names:
   to `CommandRegistration.Pace`.
   (src/Tapestry.Scripting/Modules/CommandsModule.cs:134)
 
+### Contextual interactions (`tapestry.interactions`, 2026-12-23, not yet folded)
+
+- `commands.register` takes an optional `reportsSuccess: true`. A handler that then
+  returns exactly `true` publishes `command.succeeded`. Any other return value, and any
+  command that did not opt in, publishes nothing.
+  (src/Tapestry.Scripting/Modules/CommandsModule.cs)
+- `tapestry.interactions.register({ verb | command, room | npc | item, handler, when,
+  hint, pace, priority })` declares an interaction through the seal. Exactly one of
+  `verb` and `command`, and exactly one of `room`, `npc` and `item`. `when(actor, target)`
+  returns `true` (it applies), a string (it does not, and this is why) or anything else
+  (it does not). `hint` is `active` or `never`; `pace` is `free`, `battle` or `calm`.
+  `tapestry.interactions.listFor(entityId)` returns `[{ command, on, kind }]`.
+  (src/Tapestry.Scripting/Modules/InteractionsModule.cs)
+
 ### authoring.recommend -- headless LLM binding
 
 - `authoring.recommend(options, callback)` kicks off a non-blocking LLM call and
