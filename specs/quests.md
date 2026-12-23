@@ -312,6 +312,32 @@ the `feat/quest-line` branch. That work added, in summary:
   (src/Tapestry.Engine/Quests/QuestObjectiveWatcher.cs)
 - A boot validator that lists every broken reference and stops a strict
   pack from booting. (src/Tapestry.Engine/Quests/QuestValidator.cs)
+- Kill credit. A `kill` objective takes `credit: shared` (the default) or
+  `credit: personal`. The engine announces a kill twice: `combat.kill`
+  first, `mob.killed` last. In between, the pack that owns combat publishes
+  `combat.kill.credit` with `playerId`, `victimId` and `templateId`, once
+  per player who took part, before it pays experience. Shared objectives
+  advance for every player named. Personal ones advance only for the
+  killer. A pack's word is final for that kill. If no pack speaks, the
+  killer alone is credited. The engine holds no group rule.
+  (src/Tapestry.Engine/Quests/QuestService.cs,
+  src/Tapestry.Engine/Quests/QuestObjectiveWatcher.cs)
+- Item provenance. Each item instance carries one saved `provenance`
+  property: `source_kind` (`mob`, `shop`, `grant`, `world`, `script`),
+  `source_id`, `source_instance` (the one mob it entered the world on),
+  `first_looter` (character id) and `first_looted_at` (UTC). Engine code
+  stamps it wherever an instance is created and when a player first picks
+  the item up or takes it from a container. It follows the instance through
+  trades, drops, containers and the save file.
+  (src/Tapestry.Engine/Items/ItemProvenance.cs,
+  src/Tapestry.Engine/Inventory/InventoryManager.cs)
+- Objective type `loot`, with `target` (an item) and optional `from` (a
+  mob). It advances on `entity.item.looted`, which the inventory publishes
+  once in an item's life: the first player to take it out of the container
+  it went into straight from the mob it entered the world on. `collect`
+  counts what is held, so an item can be handed over. `loot` cannot be
+  repeated by trading, dropping, or putting the item back.
+  (src/Tapestry.Engine/Quests/QuestObjectiveWatcher.cs)
 
 ---
 

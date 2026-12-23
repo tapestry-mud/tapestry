@@ -197,6 +197,22 @@ not, continuous or one beat, targetable by offensive abilities or not, one playe
 or not. A normal mob gets the defaults. A mob names a preset in its `encounter` property.
 Combat code asks the rules; it never looks for a special tag.
 
+**Kill credit**:
+Who a kill counts for in quests. The pack that owns combat names each player who took part
+by publishing `combat.kill.credit` before it pays experience. A `kill` objective is shared
+(everyone named) unless it says `credit: personal` (the killer alone). The engine keeps no
+group rule of its own, and credits the killer alone when no pack speaks.
+
+**Provenance**:
+What one item instance remembers: how it entered the world, which mob it came from, and the
+first character to take it, with the time. One saved property on the instance, written only
+by the engine. It never changes hands with the item; it goes with it.
+
+**Loot (quest sense)**:
+The first time a player takes an item out of the corpse of the mob that was carrying it.
+It happens once per item instance and publishes `entity.item.looted`. A `loot` objective
+counts loots. A `collect` objective counts what the player is holding.
+
 **Drill**:
 The `drill` encounter preset: one real telegraph and window against a harmless partner,
 allowed in a safe room, one player at a time, over after a single beat. Ends with
