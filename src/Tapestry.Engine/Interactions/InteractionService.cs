@@ -93,15 +93,25 @@ public sealed class InteractionService
     /// </summary>
     public bool TryRun(Attempt attempt, bool exactVerb)
     {
-        for (var i = 0; i < attempt.Matches.Count; i++)
+        // Something not yet done goes before something done again, so two quests that want
+        // the same act are each paid in turn and neither starves.
+        foreach (var repeat in new[] { false, true })
         {
-            var match = attempt.Matches[i];
-            if (match.ExactVerb != exactVerb || !CheckOf(attempt, i).Applies)
+            for (var i = 0; i < attempt.Matches.Count; i++)
             {
-                continue;
+                var match = attempt.Matches[i];
+                if (match.ExactVerb != exactVerb)
+                {
+                    continue;
+                }
+                var check = CheckOf(attempt, i);
+                if (!check.Applies || check.Repeat != repeat)
+                {
+                    continue;
+                }
+                Perform(attempt.Player, match, paced: true);
+                return true;
             }
-            Perform(attempt.Player, match, paced: true);
-            return true;
         }
         return false;
     }
@@ -185,7 +195,12 @@ public sealed class InteractionService
         foreach (var (interaction, target, _) in inReach)
         {
             var text = Display(interaction, target);
-            if (seen.Contains(text) || !interaction.Check(player, target).Applies)
+            if (seen.Contains(text))
+            {
+                continue;
+            }
+            var check = interaction.Check(player, target);
+            if (!check.Applies || check.Repeat)
             {
                 continue;
             }
@@ -386,12 +401,17 @@ public sealed class InteractionService
             .Where(c => string.Equals(c.Interaction.Command, command, StringComparison.OrdinalIgnoreCase))
             .Where(c => c.Target == null || targets.Contains(c.Target.Id))
             .Select(c => new InteractionMatch(c.Interaction, c.Target, true, c.Reach));
-        foreach (var match in Ordered(watching))
+        var ordered = Ordered(watching);
+        var checks = ordered.Select(m => m.Interaction.Check(player, m.Target)).ToList();
+        foreach (var repeat in new[] { false, true })
         {
-            if (match.Interaction.Check(player, match.Target).Applies)
+            for (var i = 0; i < ordered.Count; i++)
             {
-                Perform(player, match, paced: false);
-                return;
+                if (checks[i].Applies && checks[i].Repeat == repeat)
+                {
+                    Perform(player, ordered[i], paced: false);
+                    return;
+                }
             }
         }
     }

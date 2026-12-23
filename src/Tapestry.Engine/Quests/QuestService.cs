@@ -34,6 +34,21 @@ public enum QuestStatus
     Closed,
 }
 
+/// <summary>Whether a respond or act objective would fire for a player right now.</summary>
+public enum TriggerReadiness
+{
+    /// <summary>Not in the player's current stage of an active quest.</summary>
+    NotCurrent,
+
+    /// <summary>Current, but its condition does not pass.</summary>
+    Blocked,
+
+    Ready,
+
+    /// <summary>Current and passing, but already done once. Firing it repeats its effects.</summary>
+    ReadyAgain,
+}
+
 public enum TriggerOutcome
 {
     /// <summary>Not this player's current objective, or its condition did not pass.</summary>
@@ -268,6 +283,28 @@ public class QuestService
     /// effects, all or none. Keeps working after the objective is complete for as long as its
     /// stage is current, so a lost errand item can be fetched again.
     /// </summary>
+    /// <summary>Asks what <see cref="FireTrigger"/> would do, without doing it.</summary>
+    public TriggerReadiness ReadyToTrigger(Entity player, string questId, string objectiveId)
+    {
+        var def = _registry.Get(questId);
+        var active = _stateRepo.Get(player.Id)?.Active.FirstOrDefault(q => q.QuestId == questId);
+        var objective = active == null
+            ? null
+            : def?.Stages.ElementAtOrDefault(active.StageIndex)?.Objectives.FirstOrDefault(o => o.Id == objectiveId);
+        if (def == null || objective == null)
+        {
+            return TriggerReadiness.NotCurrent;
+        }
+
+        _playerCache[player.Id] = player;
+        if (_rules != null && !_rules.Passes(new RuleContext(player, def.PackNamespace), objective.If))
+        {
+            return TriggerReadiness.Blocked;
+        }
+        var done = active!.Objectives.FirstOrDefault(o => o.ObjectiveId == objectiveId)?.Complete == true;
+        return done ? TriggerReadiness.ReadyAgain : TriggerReadiness.Ready;
+    }
+
     public TriggerOutcome FireTrigger(Entity player, string questId, string objectiveId, out string? refusal)
     {
         refusal = null;

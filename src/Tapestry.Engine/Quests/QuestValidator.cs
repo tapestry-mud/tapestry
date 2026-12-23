@@ -4,6 +4,7 @@ using Tapestry.Engine.Abilities;
 using Tapestry.Engine.Classes;
 using Tapestry.Engine.Combat;
 using Tapestry.Engine.Progression;
+using Tapestry.Engine.Interactions;
 using Tapestry.Engine.Items;
 using Tapestry.Engine.Mobs;
 using Tapestry.Engine.Rules;
@@ -77,6 +78,8 @@ public sealed class QuestValidator
     private readonly QuestBootProblems _problems;
     private readonly ILogger<QuestValidator> _logger;
     private readonly List<string> _warnings = new();
+    private readonly InteractionRegistry? _interactions;
+    private readonly CommandRegistry? _commands;
 
     public QuestValidator(
         QuestRegistry quests,
@@ -85,8 +88,12 @@ public sealed class QuestValidator
         RuleEngine rules,
         IQuestReferenceCatalog catalog,
         QuestBootProblems problems,
-        ILogger<QuestValidator>? logger = null)
+        ILogger<QuestValidator>? logger = null,
+        InteractionRegistry? interactions = null,
+        CommandRegistry? commands = null)
     {
+        _interactions = interactions;
+        _commands = commands;
         _quests = quests;
         _choices = choices;
         _lines = lines;
@@ -134,6 +141,61 @@ public sealed class QuestValidator
         CheckChoices();
         CheckLines();
         CheckCycles();
+        CheckInteractions();
+    }
+
+    // Every interaction, whoever declared it, against the commands that are really there.
+    // This runs after the seal, so both registries are complete.
+    private void CheckInteractions()
+    {
+        if (_interactions == null || _commands == null)
+        {
+            return;
+        }
+
+        foreach (var interaction in _interactions.All)
+        {
+            void Problem(string message) =>
+                _problems.Add(interaction.Owner, interaction.Lenient, interaction.SourceFile, $"interaction '{interaction.Name}' {message}");
+
+            if (interaction.Command != null)
+            {
+                var watched = ExactCommand(interaction.Command);
+                if (watched == null)
+                {
+                    Problem($"watches '{interaction.Command}', but there is no such command");
+                }
+                else if (!watched.ReportsSuccess)
+                {
+                    Problem($"watches '{interaction.Command}', which does not report success, so it can never count");
+                }
+                continue;
+            }
+
+            var word = interaction.Words[0];
+            var shadowed = ExactCommand(word);
+            if (shadowed == null)
+            {
+                continue;
+            }
+            if (shadowed.Roles.Any(role => role is not ("player" or "mob")))
+            {
+                Problem($"starts with '{word}', which is the privileged command '{shadowed.Keyword}'. An interaction may not sit in front of a privileged command");
+            }
+            else
+            {
+                _warnings.Add($"[{interaction.Owner}] {interaction.SourceFile}: interaction '{string.Join(' ', interaction.Words)}' shares its first word with the command '{shadowed.Keyword}'. Where it applies, the interaction wins.");
+            }
+        }
+    }
+
+    // A command by its own word or alias. A prefix is not the command's word.
+    private CommandRegistration? ExactCommand(string word)
+    {
+        var found = _commands!.Resolve(word);
+        var exact = found != null && (found.Keyword.Equals(word, StringComparison.OrdinalIgnoreCase)
+            || found.Aliases.Contains(word, StringComparer.OrdinalIgnoreCase));
+        return exact ? found : null;
     }
 
     private void CheckQuest(QuestDefinition quest)
@@ -152,6 +214,14 @@ public sealed class QuestValidator
             if (!string.IsNullOrEmpty(id) && !exists)
             {
                 Problem($"{where} names {what} '{id}', which does not exist");
+            }
+        }
+
+        void OneOf(string? value, IReadOnlySet<string> allowed, string where)
+        {
+            if (value != null && !allowed.Contains(value))
+            {
+                Problem($"{where} is '{value}', and must be one of: {string.Join(", ", allowed.OrderBy(a => a, StringComparer.Ordinal))}");
             }
         }
 
@@ -228,14 +298,23 @@ public sealed class QuestValidator
             {
                 Problem("has offer.say but no giver to say it to");
             }
-            if (quest.Offer.Verb != null && (string.IsNullOrWhiteSpace(quest.Giver) || QuestInteractions.Normalize(quest.Offer.Verb).Length == 0))
+            var byVerb = !string.IsNullOrWhiteSpace(quest.Offer.Verb);
+            var byCommand = !string.IsNullOrWhiteSpace(quest.Offer.Command);
+            if (byVerb && byCommand)
             {
-                Problem("offer.verb requires a command and a giver");
+                Problem("has both offer.verb and offer.command, and an offer is one or the other");
             }
-            if (string.IsNullOrWhiteSpace(quest.Offer.Say) && string.IsNullOrEmpty(quest.Offer.Enter) && quest.Offer.Verb == null)
+            if ((byVerb || byCommand) && string.IsNullOrWhiteSpace(quest.Giver) && string.IsNullOrEmpty(quest.Offer.Item))
             {
-                Problem("has an offer without say, verb or enter, so nothing can start it");
+                Problem("has an offer by verb or command, but neither a giver or an item to do it to");
             }
+            if (string.IsNullOrWhiteSpace(quest.Offer.Say) && string.IsNullOrEmpty(quest.Offer.Enter) && !byVerb && !byCommand)
+            {
+                Problem("has an offer without say, verb, command or enter, so nothing can start it");
+            }
+            Need(_catalog.ItemExists(quest.Offer.Item ?? ""), "item", quest.Offer.Item, "offer.item");
+            OneOf(quest.Offer.Pace, QuestInteractions.Paces, "offer.pace");
+            OneOf(quest.Offer.Hint, QuestInteractions.Hints, "offer.hint");
             Need(_catalog.RoomExists(quest.Offer.Enter ?? ""), "room", quest.Offer.Enter, "offer.enter");
             Text(quest.Offer.Tell, "offer.tell");
             Text(quest.Offer.After, "offer.after");
@@ -329,7 +408,18 @@ public sealed class QuestValidator
                         Requires(!string.IsNullOrWhiteSpace(objective.Say) && !string.IsNullOrEmpty(objective.Npc), "say and npc");
                         break;
                     case "act":
-                        Requires(!string.IsNullOrWhiteSpace(objective.Verb), "verb");
+                        if (string.IsNullOrWhiteSpace(objective.Verb) == string.IsNullOrWhiteSpace(objective.Command))
+                        {
+                            Problem($"{where} is an act and needs a verb or a command, and not both");
+                        }
+                        if (QuestInteractions.PlaceOf(objective.Room, objective.Npc, objective.Item) == null)
+                        {
+                            Problem($"{where} is an act and needs exactly one of room, npc or item");
+                        }
+                        // Its room and its NPC are checked with every objective's, further down.
+                        Need(_catalog.ItemExists(objective.Item ?? ""), "item", objective.Item, where);
+                        OneOf(objective.Pace, QuestInteractions.Paces, where + " pace");
+                        OneOf(objective.Hint, QuestInteractions.Hints, where + " hint");
                         break;
                     case "check":
                         Requires(objective.If != null && objective.If.Count > 0, "if");
@@ -355,13 +445,23 @@ public sealed class QuestValidator
 
                 if (objective.Feedback is { } feedback)
                 {
-                    if (objective.Type != "act" || string.IsNullOrWhiteSpace(objective.Room))
+                    if (objective.Type != "act")
                     {
-                        Problem($"{where} needs an act with a room to use feedback");
+                        Problem($"{where} sets feedback, which only an act has");
                     }
                     Text(feedback.Before, where + " feedback.before");
                     Text(feedback.Blocked, where + " feedback.blocked");
                     Text(feedback.After, where + " feedback.after");
+                }
+                if (objective.Type != "act")
+                {
+                    foreach (var (field, value) in new[] { ("item", objective.Item), ("command", objective.Command), ("pace", objective.Pace), ("hint", objective.Hint) })
+                    {
+                        if (value != null)
+                        {
+                            Problem($"{where} sets {field}, which only an act has");
+                        }
+                    }
                 }
                 if (objective.From != null && objective.Type != "loot")
                 {

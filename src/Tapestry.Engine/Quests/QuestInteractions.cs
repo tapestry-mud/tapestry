@@ -1,3 +1,4 @@
+using Tapestry.Engine.Interactions;
 using Tapestry.Engine.Rules;
 using Tapestry.Shared;
 
@@ -5,12 +6,11 @@ namespace Tapestry.Engine.Quests;
 
 /// <summary>
 /// The parts of a quest a player touches directly: saying a giver's word, walking into
-/// an offering room, answering an NPC, and typing a quest verb.
+/// an offering room, answering an NPC, and doing something in a place. That last kind is
+/// handed to the interaction layer: a quest's verbs are never commands.
 /// </summary>
 public class QuestInteractions
 {
-    public const string NothingHappens = "Nothing happens.\r\n";
-
     private readonly QuestService _quests;
     private readonly QuestRegistry _registry;
     private readonly QuestChoiceRegistry _choices;
@@ -55,16 +55,144 @@ public class QuestInteractions
         return string.Join(' ', words);
     }
 
-    public static IEnumerable<string> CommandWords(QuestDefinition quest) =>
-        quest.Stages.SelectMany(stage => stage.Objectives)
-            .Where(o => o.Type == "act").Select(o => o.Verb)
-            .Append(quest.Offer?.Verb)
-            .Select(verb => Normalize(verb).Split(' ')[0])
-            .Where(word => word.Length > 0);
-
-    public IReadOnlyCollection<string> VerbWords()
+    /// <summary>
+    /// Everything this quest lets a player do in a place: its act objectives, and an offer
+    /// made by a verb or by a watched command. A badly formed one is skipped here and
+    /// reported by the boot check.
+    /// </summary>
+    public IEnumerable<Interaction> InteractionsOf(QuestDefinition quest)
     {
-        return _registry.All().SelectMany(CommandWords).Distinct().ToList();
+        var owner = quest.PackNamespace ?? quest.PackName ?? "";
+        foreach (var stage in quest.Stages)
+        {
+            foreach (var objective in stage.Objectives.Where(o => o.Type == "act"))
+            {
+                var place = PlaceOf(objective.Room, objective.Npc, objective.Item);
+                if (place == null || !ExactlyOne(objective.Verb, objective.Command))
+                {
+                    continue;
+                }
+                yield return new Interaction
+                {
+                    Name = $"{owner}/quest:{quest.Id}/{stage.Id}/{objective.Id}",
+                    Owner = owner,
+                    SourceFile = quest.SourceFile ?? "",
+                    Lenient = quest.Lenient,
+                    Verb = Blank(objective.Verb),
+                    Command = Blank(objective.Command),
+                    Place = place.Value.Place,
+                    PlaceId = place.Value.Id,
+                    Pace = PaceOf(objective.Pace),
+                    Hidden = objective.Hint == HintNever,
+                    Check = (player, _) => CheckAct(player, quest, objective),
+                    Run = (player, _) => Fire(player, quest, objective),
+                };
+            }
+        }
+
+        if (quest.Offer is { } offer && ExactlyOne(offer.Verb, offer.Command))
+        {
+            var place = !string.IsNullOrEmpty(offer.Item)
+                ? (InteractionPlace.Item, offer.Item)
+                : !string.IsNullOrEmpty(quest.Giver) ? (InteractionPlace.Npc, quest.Giver) : ((InteractionPlace, string)?)null;
+            if (place != null)
+            {
+                yield return new Interaction
+                {
+                    Name = $"{owner}/quest:{quest.Id}/offer",
+                    Owner = owner,
+                    SourceFile = quest.SourceFile ?? "",
+                    Lenient = quest.Lenient,
+                    Verb = Blank(offer.Verb),
+                    Command = Blank(offer.Command),
+                    Place = place.Value.Item1,
+                    PlaceId = place.Value.Item2,
+                    Pace = PaceOf(offer.Pace),
+                    Hidden = offer.Hint == HintNever,
+                    Check = (player, _) => CheckOffer(player, quest),
+                    Run = (player, _) => Accept(player, quest),
+                };
+            }
+        }
+    }
+
+    public const string HintActive = "active";
+    public const string HintNever = "never";
+
+    public static readonly IReadOnlySet<string> Paces = new HashSet<string> { "free", "battle", "calm" };
+    public static readonly IReadOnlySet<string> Hints = new HashSet<string> { HintActive, HintNever };
+
+    private static InteractionPace PaceOf(string? pace) => pace switch
+    {
+        "battle" => InteractionPace.Battle,
+        "calm" => InteractionPace.Calm,
+        _ => InteractionPace.Free,
+    };
+
+    private static string? Blank(string? text) => string.IsNullOrWhiteSpace(text) ? null : text;
+
+    private static bool ExactlyOne(string? a, string? b) => string.IsNullOrWhiteSpace(a) != string.IsNullOrWhiteSpace(b);
+
+    /// <summary>The one room, NPC or item an act names, or null when it names none or several.</summary>
+    public static (InteractionPlace Place, string Id)? PlaceOf(string? room, string? npc, string? item)
+    {
+        var named = new (InteractionPlace Place, string? Id)[]
+        {
+            (InteractionPlace.Room, room), (InteractionPlace.Npc, npc), (InteractionPlace.Item, item),
+        }.Where(p => !string.IsNullOrEmpty(p.Id)).ToList();
+        return named.Count == 1 ? (named[0].Place, named[0].Id!) : null;
+    }
+
+    // An act applies while it is in the player's current stage and its condition passes.
+    // Otherwise it may still have a line: why not now, how to start, or that it is over.
+    private InteractionCheck CheckAct(Entity player, QuestDefinition quest, QuestObjective objective)
+    {
+        switch (_quests.ReadyToTrigger(player, quest.Id, objective.Id))
+        {
+            case TriggerReadiness.Ready:
+                return InteractionCheck.Live;
+            case TriggerReadiness.ReadyAgain:
+                return InteractionCheck.Again;
+            case TriggerReadiness.Blocked:
+                return InteractionCheck.Say(BuiltinRules.TellText(objective.Feedback?.Blocked));
+        }
+
+        // Only this quest's own state may speak. A later stage is never given away.
+        return _quests.GetStatus(player, quest.Id) switch
+        {
+            QuestStatus.Open => InteractionCheck.Say(BuiltinRules.TellText(objective.Feedback?.Before)),
+            QuestStatus.Done => InteractionCheck.Say(BuiltinRules.TellText(objective.Feedback?.After)),
+            _ => InteractionCheck.None,
+        };
+    }
+
+    private InteractionCheck CheckOffer(Entity player, QuestDefinition quest)
+    {
+        object? line = _quests.GetStatus(player, quest.Id) switch
+        {
+            QuestStatus.Open => null,
+            QuestStatus.Locked => quest.Prereqs.Refuse,
+            QuestStatus.Closed => quest.Choice != null ? _choices.Get(quest.Choice)?.Taken : null,
+            QuestStatus.Active => CurrentHint(player, quest),
+            QuestStatus.Done => quest.Offer!.After,
+            _ => null,
+        };
+        return _quests.GetStatus(player, quest.Id) == QuestStatus.Open
+            ? InteractionCheck.Live
+            : InteractionCheck.Say(BuiltinRules.TellText(line));
+    }
+
+    private void Accept(Entity player, QuestDefinition quest)
+    {
+        var result = _quests.TryAccept(player, quest.Id, out var refusal, tell: quest.Offer!.Tell);
+        if (result == AcceptQuestResult.Refused)
+        {
+            Tell(player, refusal);
+        }
+        else if (result == AcceptQuestResult.CapReached)
+        {
+            Tell(player, LogFull);
+        }
     }
 
     /// <summary>Said when an offer cannot land because the player holds too many quests.</summary>
@@ -126,78 +254,6 @@ public class QuestInteractions
         }
     }
 
-    /// <summary>Returns false when the typed text is no quest verb this player can use here.</summary>
-    public bool HandleVerb(Entity player, string typed)
-    {
-        var verb = Normalize(typed);
-        var handled = false;
-        foreach (var (quest, objective) in CurrentObjectives(player, "act"))
-        {
-            if (Normalize(objective.Verb) != verb)
-            {
-                continue;
-            }
-            if (!string.IsNullOrEmpty(objective.Room) && objective.Room != player.LocationRoomId)
-            {
-                continue;
-            }
-            handled |= Fire(player, quest, objective);
-        }
-        return handled;
-    }
-
-    /// <summary>The command behind every act verb. Says so when there is nothing here to do it to.</summary>
-    /// <summary>
-    /// The handler behind a quest verb command. It takes the command word and its arguments
-    /// as the router split them, so a verb typed inside a chain ("n;rub stone") still matches.
-    /// </summary>
-    public void RunVerbCommand(Guid entityId, string command, IReadOnlyList<string> arguments)
-    {
-        var player = _world.GetEntity(entityId);
-        var typed = string.Join(" ", arguments.Prepend(command));
-        if (player == null || player.Type != EntityTypes.Player || HandleVerb(player, typed)) { return; }
-        var verb = Normalize(typed);
-        var room = player.LocationRoomId == null ? null : _world.GetRoom(player.LocationRoomId);
-        if (room != null && verb.Length > 0)
-        {
-            foreach (var quest in _registry.All())
-            {
-                if (quest.Offer?.Verb != null && Normalize(quest.Offer.Verb) == verb &&
-                    IsPresent(room, quest.Giver) && AnswerOffer(player, quest)) { return; }
-            }
-        }
-        if (!ExplainVerb(player, verb))
-        {
-            _messenger.Tell(entityId, NothingHappens);
-        }
-    }
-
-    private bool ExplainVerb(Entity player, string verb)
-    {
-        // Only a matching, current action may explain a failed gate. Never reveal a later stage.
-        foreach (var (_, objective) in CurrentObjectives(player, "act"))
-        {
-            if (objective.Feedback != null && objective.Room == player.LocationRoomId &&
-                Normalize(objective.Verb) == verb && Tell(player, objective.Feedback.Blocked))
-            {
-                return true;
-            }
-        }
-        foreach (var (quest, objective) in ActObjectives())
-        {
-            if (objective.Feedback == null || objective.Room != player.LocationRoomId ||
-                Normalize(objective.Verb) != verb) { continue; }
-            var line = _quests.GetStatus(player, quest.Id) switch
-            {
-                QuestStatus.Open => objective.Feedback.Before,
-                QuestStatus.Done => objective.Feedback.After,
-                _ => null
-            };
-            if (Tell(player, line)) { return true; }
-        }
-        return false;
-    }
-
     private bool Fire(Entity player, QuestDefinition quest, QuestObjective objective)
     {
         var outcome = _quests.FireTrigger(player, quest.Id, objective.Id, out var refusal);
@@ -213,15 +269,7 @@ public class QuestInteractions
         switch (_quests.GetStatus(player, quest.Id))
         {
             case QuestStatus.Open:
-                var result = _quests.TryAccept(player, quest.Id, out var refusal, tell: quest.Offer!.Tell);
-                if (result == AcceptQuestResult.Refused)
-                {
-                    Tell(player, refusal);
-                }
-                else if (result == AcceptQuestResult.CapReached)
-                {
-                    Tell(player, LogFull);
-                }
+                Accept(player, quest);
                 return true;
 
             case QuestStatus.Locked:

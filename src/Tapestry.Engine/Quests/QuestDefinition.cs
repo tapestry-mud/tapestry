@@ -56,6 +56,18 @@ public class QuestOffer
     /// <summary>An action typed in the giver's room, without speaking it aloud.</summary>
     public string? Verb { get; set; }
 
+    /// <summary>Instead of verb: an existing command that offers the quest when it succeeds on the giver or the item.</summary>
+    public string? Command { get; set; }
+
+    /// <summary>The item the verb or command is done to. Without it, the giver.</summary>
+    public string? Item { get; set; }
+
+    /// <summary>For verb: "free" (default), "battle" or "calm".</summary>
+    public string? Pace { get; set; }
+
+    /// <summary>For verb and command: "active" (default) or "never".</summary>
+    public string? Hint { get; set; }
+
     /// <summary>What the player says in the giver's room.</summary>
     public string? Say { get; set; }
 

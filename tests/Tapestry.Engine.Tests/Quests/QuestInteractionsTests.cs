@@ -1,5 +1,6 @@
 using FluentAssertions;
 using Tapestry.Engine;
+using Tapestry.Engine.Interactions;
 using Tapestry.Engine.Quests;
 using Tapestry.Engine.Rules;
 using Tapestry.Shared;
@@ -12,6 +13,9 @@ public class QuestInteractionsTests
     private readonly QuestInteractions _interactions;
     private readonly Room _forge = new("village:forge", "The Forge", "Hot.");
     private readonly Room _mill = new("village:mill", "The Mill", "Dusty.");
+    private readonly InteractionRegistry _actions = new();
+    private readonly CommandRegistry _commands = new();
+    private readonly CommandRouter _router;
 
     public QuestInteractionsTests()
     {
@@ -23,6 +27,53 @@ public class QuestInteractionsTests
 
         _interactions = new QuestInteractions(_bench.Service, _bench.Quests, _bench.Choices, _bench.World, _bench.Bus, _bench.Fakes.Messenger);
         _interactions.Start();
+
+        var service = new InteractionService(_actions, _bench.World, _bench.Bus, _bench.Fakes.Messenger);
+        service.Start();
+        _router = new CommandRouter(_commands, new SessionManager(), _bench.World, interactions: service);
+    }
+
+    /// <summary>Registers what a quest lets a player do, as the pack loader does at the seal.</summary>
+    private QuestDefinition Seal(QuestDefinition quest)
+    {
+        foreach (var interaction in _interactions.InteractionsOf(quest))
+        {
+            _actions.Register(interaction);
+        }
+        return quest;
+    }
+
+    /// <summary>Types a line the way a player does, through the router.</summary>
+    private void Type(string input)
+    {
+        foreach (var context in _router.ParseInput(Player.Id, input))
+        {
+            _router.Route(context);
+        }
+    }
+
+    private Entity PlaceItem(Room room, string templateId, string name, params string[] keywords)
+    {
+        var item = new Entity(EntityTypes.Item, name);
+        item.SetProperty(CommonProperties.TemplateId, templateId);
+        foreach (var keyword in keywords)
+        {
+            item.AddKeyword(keyword);
+        }
+        _bench.World.TrackEntity(item);
+        room.AddEntity(item);
+        return item;
+    }
+
+    private void Succeeded(string command, params Entity[] targets)
+    {
+        _bench.Bus.Publish(new GameEvent
+        {
+            Type = "command.succeeded",
+            SourceEntityId = Player.Id,
+            RoomId = Player.LocationRoomId,
+            Data = { ["command"] = command, ["targets"] = targets.Select(t => t.Id.ToString()).ToList() },
+        });
     }
 
     private Entity Player => _bench.Player;
@@ -91,17 +142,18 @@ public class QuestInteractionsTests
         var quest = Wheel();
         quest.Offer!.Verb = "lift sack";
         quest.OnAccept = [QuestBench.Block("give_item", "hoop")];
-        _interactions.VerbWords().Should().Contain("lift");
+        Seal(quest);
+        _commands.Resolve("lift").Should().BeNull("a quest word is not a command");
         WalkTo(_mill);
-        _interactions.RunVerbCommand(Player.Id, "lift", ["sack"]);
+        Type("lift sack");
         Player.Contents.Should().BeEmpty();
         WalkTo(_forge);
-        _interactions.RunVerbCommand(Player.Id, "lift", ["rail"]);
+        Type("lift rail");
         Player.Contents.Should().BeEmpty();
-        _interactions.RunVerbCommand(Player.Id, "LIFT", ["sack"]);
+        Type("LIFT sack");
         Player.Contents.Should().HaveCount(1);
         Say("work");
-        _interactions.RunVerbCommand(Player.Id, "lift", ["sack"]);
+        Type("lift sack");
         Player.Contents.Should().HaveCount(1);
         _bench.Heard.Should().Contain("The miller has the hoop.");
     }
@@ -263,7 +315,7 @@ public class QuestInteractionsTests
     [Fact]
     public void AnActObjective_FiresOnItsVerb_InItsRoom()
     {
-        _bench.Add(new QuestDefinition
+        Seal(_bench.Add(new QuestDefinition
         {
             Id = "village:letter",
             Name = "Letter",
@@ -280,15 +332,17 @@ public class QuestInteractionsTests
                     },
                     QuestBench.Milestone("home")),
             ],
-        });
+        }));
         _bench.Service.AcceptQuest(Player, "village:letter");
 
-        _interactions.VerbWords().Should().BeEquivalentTo("rub");
-        _interactions.HandleVerb(Player, "rub stone").Should().BeFalse("the stone is at the mill");
+        _commands.Resolve("rub").Should().BeNull("a quest word is not a command");
+        Type("rub stone");
+        _bench.Fakes.Items.Grants.Should().BeEmpty("the stone is at the mill");
 
         _mill.AddEntity(Player);
-        _interactions.HandleVerb(Player, "rub bread").Should().BeFalse();
-        _interactions.HandleVerb(Player, "RUB  Stone").Should().BeTrue();
+        Type("rub bread");
+        _bench.Fakes.Items.Grants.Should().BeEmpty();
+        Type("RUB  Stone");
 
         _bench.Fakes.Items.Grants.Should().ContainSingle().Which.TemplateId.Should().Be("village:rubbing");
         _bench.Heard.Should().Contain("Charcoal takes the old letters.");
@@ -343,9 +397,9 @@ public class QuestInteractionsTests
             Feedback = new ActFeedback { Before = "Ask Pip.", Blocked = "Pack full of apples.", After = "Bare branches." }
         };
         const string id = "village:pies";
-        _bench.Add(new QuestDefinition { Id = id, Name = "Pie",
-            Stages = [QuestBench.Stage("errand", pick, QuestBench.Milestone("home"))] });
-        void Pick() => _interactions.RunVerbCommand(Player.Id, "pick", ["apples"]);
+        Seal(_bench.Add(new QuestDefinition { Id = id, Name = "Pie",
+            Stages = [QuestBench.Stage("errand", pick, QuestBench.Milestone("home"))] }));
+        void Pick() => Type("pick apples");
         Pick();
         _bench.Heard.Should().NotContain("Ask Pip.");
         WalkTo(_mill);
@@ -366,25 +420,150 @@ public class QuestInteractionsTests
     }
 
     [Fact]
-    public void AVerbCommand_ReadsItsOwnWordAndArguments_AndSaysSoWhenNothingHappens()
+    public void AQuestVerb_InAChain_IsRoutedOnItsOwn_AndElsewhereSaysNotHere()
     {
-        // In "n;rub stone" the router hands each command its own word and arguments.
-        // The whole typed line is not the verb.
-        _bench.Add(new QuestDefinition
+        var nods = 0;
+        _commands.Register("nod", _ => nods++, packName: "core");
+        Seal(_bench.Add(new QuestDefinition
         {
             Id = "village:letter",
             Name = "Letter",
             Stages = [QuestBench.Stage("errand",
                 new QuestObjective { Id = "rubbing", Type = "act", Verb = "rub stone", Room = "village:mill", Do = [QuestBench.Block("tell", "Charcoal takes the old letters.")] },
                 QuestBench.Milestone("home"))],
-        });
+        }));
         _bench.Service.AcceptQuest(Player, "village:letter");
 
-        _interactions.RunVerbCommand(Player.Id, "rub", ["stone"]);
-        _bench.Heard.Should().Contain(QuestInteractions.NothingHappens, "the stone is at the mill");
+        Type("rub stone");
+        _bench.Heard.Should().Contain(InteractionService.NotHere, "the stone is at the mill");
 
         _mill.AddEntity(Player);
-        _interactions.RunVerbCommand(Player.Id, "rub", ["stone"]);
+        Type("nod;rub stone;nod");
         _bench.Heard.Should().Contain("Charcoal takes the old letters.");
+        nods.Should().Be(2);
+    }
+
+    private QuestDefinition Act(string id, QuestObjective objective)
+    {
+        objective.Id = "step";
+        objective.Type = "act";
+        return Seal(_bench.Add(new QuestDefinition
+        {
+            Id = "village:" + id,
+            Name = id,
+            Stages = [QuestBench.Stage("only", objective, QuestBench.Milestone("home"))],
+        }));
+    }
+
+    private bool Done(string id) =>
+        _bench.Service.GetState(Player.Id)!.Active.Single(q => q.QuestId == "village:" + id)
+            .Objectives.Single(o => o.ObjectiveId == "step").Complete;
+
+    [Fact]
+    public void AnAct_OnAnNpc_WorksWhereverThatNpcStands()
+    {
+        Act("greet", new QuestObjective { Verb = "salute", Npc = "village:miller" });
+        _bench.Service.AcceptQuest(Player, "village:greet");
+
+        Type("salute miller");
+        Done("greet").Should().BeFalse("the miller is at the mill");
+
+        WalkTo(_mill);
+        Type("salute miller");
+        Done("greet").Should().BeTrue();
+    }
+
+    [Fact]
+    public void AnAct_OnAnItem_TakesItsNounFromTheItem_OnTheFloorOrInThePack()
+    {
+        Act("letter", new QuestObjective { Verb = "rub", Item = "village:headstone" });
+        _bench.Service.AcceptQuest(Player, "village:letter");
+        var stone = PlaceItem(_mill, "village:headstone", "a weathered headstone", "stone");
+
+        Type("rub stone");
+        Done("letter").Should().BeFalse("the stone is at the mill");
+
+        _mill.RemoveEntity(stone);
+        Player.AddToContents(stone);
+        Type("ru headstone");
+        Done("letter").Should().BeTrue();
+    }
+
+    [Fact]
+    public void AnAct_CanCountAnExistingCommand_OnTheRightThing()
+    {
+        Act("letter", new QuestObjective { Command = "examine", Item = "village:headstone" });
+        var stone = PlaceItem(_forge, "village:headstone", "a weathered headstone", "stone");
+        var bench = PlaceItem(_forge, "village:bench", "a stone bench", "bench");
+
+        Succeeded("examine", stone);
+        _bench.Service.IsActive(Player.Id, "village:letter").Should().BeFalse("watching is not taking");
+
+        _bench.Service.AcceptQuest(Player, "village:letter");
+        Succeeded("examine", bench);
+        Succeeded("read", stone);
+        Done("letter").Should().BeFalse();
+
+        Succeeded("EXAMINE", stone);
+        Done("letter").Should().BeTrue();
+    }
+
+    [Fact]
+    public void AnAct_ThatWatchesACommand_IsNotSomethingToType()
+    {
+        Act("letter", new QuestObjective { Command = "examine", Item = "village:headstone" });
+        PlaceItem(_forge, "village:headstone", "a weathered headstone", "stone");
+        _bench.Service.AcceptQuest(Player, "village:letter");
+
+        Type("examine stone");
+
+        Done("letter").Should().BeFalse("no examine command ran, so nothing succeeded");
+    }
+
+    [Fact]
+    public void AnOffer_CanBeACommandOnAnItem()
+    {
+        var quest = _bench.Add(new QuestDefinition
+        {
+            Id = "village:echo",
+            Name = "Echo",
+            Offer = new QuestOffer { Command = "read", Item = "village:book", Tell = "The page turns itself." },
+            Stages = [QuestBench.Stage("only", QuestBench.Milestone("step"))],
+        });
+        Seal(quest);
+        var book = PlaceItem(_forge, "village:book", "an old book", "book");
+
+        Succeeded("read", book);
+
+        _bench.Service.IsActive(Player.Id, "village:echo").Should().BeTrue();
+        _bench.Heard.Should().Contain("The page turns itself.");
+    }
+
+    [Fact]
+    public void TwoQuests_WantingTheSameAct_AreNotBothPaidByOneInput()
+    {
+        // One input, one effect. The one not yet done goes first, so neither starves.
+        Act("first", new QuestObjective { Verb = "rub stone", Room = "village:forge", Do = [QuestBench.Block("tell", "first")] });
+        Act("second", new QuestObjective { Verb = "rub stone", Room = "village:forge", Do = [QuestBench.Block("tell", "second")] });
+        _bench.Service.AcceptQuest(Player, "village:first");
+        _bench.Service.AcceptQuest(Player, "village:second");
+
+        Type("rub stone");
+        (Done("first"), Done("second")).Should().Be((true, false));
+
+        Type("rub stone");
+        (Done("first"), Done("second")).Should().Be((true, true));
+    }
+
+    [Fact]
+    public void AnActsPaceAndHint_ComeFromItsFile()
+    {
+        var quest = Act("pies", new QuestObjective { Verb = "pick apples", Room = "village:forge", Pace = "calm", Hint = "never" });
+
+        var built = _interactions.InteractionsOf(quest).Single();
+
+        built.Pace.Should().Be(InteractionPace.Calm);
+        built.Hidden.Should().BeTrue();
+        built.Owner.Should().Be("village");
     }
 }

@@ -44,8 +44,26 @@ public class QuestObjective
 
     public ActFeedback? Feedback { get; set; }
 
-    /// <summary>act: the room the verb works in.</summary>
+    /// <summary>act: the room the verb works in. An act is attached to one room, NPC or item.</summary>
     public string? Room { get; set; }
+
+    /// <summary>
+    /// act: the item the verb works on, in the room or in the pack. With a one-word verb the
+    /// player's noun is matched against the item's own keywords. (An act on an NPC uses npc.)
+    /// </summary>
+    public string? Item { get; set; }
+
+    /// <summary>
+    /// act, instead of verb: an existing command that counts when it succeeds on this act's
+    /// room, NPC or item. The command must report success.
+    /// </summary>
+    public string? Command { get; set; }
+
+    /// <summary>act: "free" (default), "battle" (held while a swell is open) or "calm" (not in a fight).</summary>
+    public string? Pace { get; set; }
+
+    /// <summary>act: "active" (default, listed while it would do something) or "never" (a puzzle, never listed).</summary>
+    public string? Hint { get; set; }
 
     /// <summary>use: the ability that must be used.</summary>
     public string? Ability { get; set; }

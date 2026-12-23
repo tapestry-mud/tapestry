@@ -47,8 +47,7 @@ public class PackLoader : IPackManifestProvider
     private readonly QuestFileLoader _questFiles;
     private readonly QuestBootProblems _questProblems;
     private readonly QuestInteractions? _questInteractions;
-    private readonly CommandRegistry? _commandRegistry;
-    private readonly HashSet<string> _questVerbs = new(StringComparer.Ordinal);
+    private readonly Tapestry.Engine.Interactions.InteractionRegistry? _interactionRegistry;
     private readonly List<(string RoomId, string ItemId)> _pendingFixtures = new();
     private readonly Dictionary<string, string> _registeredEntityFiles = new();
 
@@ -75,12 +74,12 @@ public class PackLoader : IPackManifestProvider
                      QuestFileLoader? questFiles = null,
                      QuestBootProblems? questProblems = null,
                      QuestInteractions? questInteractions = null,
-                     CommandRegistry? commandRegistry = null)
+                     Tapestry.Engine.Interactions.InteractionRegistry? interactionRegistry = null)
     {
         _questProblems = questProblems ?? new QuestBootProblems();
         _questFiles = questFiles ?? new QuestFileLoader(questRegistry, new QuestChoiceRegistry(), new QuestLineRegistry(), _questProblems);
         _questInteractions = questInteractions;
-        _commandRegistry = commandRegistry;
+        _interactionRegistry = interactionRegistry;
         _registrationGate = registrationGate;
         _world = world;
         _slotRegistry = slotRegistry;
@@ -299,39 +298,30 @@ public class PackLoader : IPackManifestProvider
             if (quest != null)
             {
                 _logger.LogDebug("  Quest: {Id}", quest.Id);
-                RecordQuestVerbs(quest, packNamespace, relative);
+                RecordQuestInteractions(quest, packNamespace, relative);
             }
         }
     }
 
-    // An act objective's verb ("rub stone") needs its first word to be a command. It goes
-    // through the registration seal like any pack command, so a clash is a located boot error.
-    private void RecordQuestVerbs(QuestDefinition quest, string packNamespace, string sourceFile)
+    // What a quest lets a player do in a place ("rub stone" at the graves) goes to the
+    // interaction layer, through the seal like any other kind. It never becomes a command,
+    // so the word stays free for every other pack and for the command list.
+    private void RecordQuestInteractions(QuestDefinition quest, string packNamespace, string sourceFile)
     {
-        if (_questInteractions == null || _commandRegistry == null)
+        if (_questInteractions == null || _interactionRegistry == null)
         {
             return;
         }
 
-        var interactions = _questInteractions;
-        var commands = _commandRegistry;
-        foreach (var word in QuestInteractions.CommandWords(quest))
+        var registry = _interactionRegistry;
+        foreach (var interaction in _questInteractions.InteractionsOf(quest))
         {
-            if (!_questVerbs.Add(packNamespace + "/" + word))
-            {
-                continue;
-            }
-
             _registrationPolicy.Record(new RegistrationCandidate(
-                Kind: "command",
-                Name: word,
+                Kind: "interaction",
+                Name: interaction.Name,
                 Owner: packNamespace,
                 IsOverride: false,
-                Commit: () => commands.Register(
-                    word,
-                    actor => interactions.RunVerbCommand(actor.EntityId, word, actor.RawArgs),
-                    packName: packNamespace,
-                    sourceFile: sourceFile),
+                Commit: () => registry.Register(interaction),
                 SourceFile: sourceFile,
                 Line: 0));
         }

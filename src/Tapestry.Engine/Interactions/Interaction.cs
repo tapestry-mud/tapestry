@@ -25,10 +25,16 @@ public enum InteractionPace
 /// Whether an interaction would do something for a player right now, and if not, what it has
 /// to say about that.
 /// </summary>
-public readonly record struct InteractionCheck(bool Applies, string? Explain)
+public readonly record struct InteractionCheck(bool Applies, string? Explain, bool Repeat = false)
 {
     /// <summary>It would run.</summary>
     public static readonly InteractionCheck Live = new(true, null);
+
+    /// <summary>
+    /// It would run, but only to do again something already done. Anything fresh goes first,
+    /// and it is not listed.
+    /// </summary>
+    public static readonly InteractionCheck Again = new(true, null, true);
 
     /// <summary>It would not, and has nothing to say.</summary>
     public static readonly InteractionCheck None = new(false, null);
@@ -54,6 +60,9 @@ public sealed class Interaction
     public required string Owner { get; init; }
 
     public string SourceFile { get; init; } = "";
+
+    /// <summary>From a pack that boots with warnings where a strict pack would stop.</summary>
+    public bool Lenient { get; init; }
 
     /// <summary>
     /// What the player types. A whole phrase ("pick apples") is matched word for word. A verb

@@ -125,7 +125,7 @@ public class QuestValidatorTests
     {
         Quest("wheel",
             new QuestObjective { Id = "a", Type = "respond", Npc = "village:miller" },
-            new QuestObjective { Id = "b", Type = "act" },
+            new QuestObjective { Id = "b", Type = "act", Room = "village:mill" },
             new QuestObjective { Id = "c", Type = "check" },
             new QuestObjective { Id = "d", Type = "use" },
             new QuestObjective { Id = "e", Type = "drill" });
@@ -387,5 +387,153 @@ public class QuestValidatorTests
         problems.Should().Contain(p => p.Contains("'ghost'") && p.Contains("village:nobody"));
         problems.Should().Contain(p => p.Contains("'held'") && p.Contains("from") && p.Contains("loot"));
         problems.Should().NotContain(p => p.Contains("'fine'") || p.Contains("'any'"));
+    }
+
+    [Fact]
+    public void AnAct_NeedsOneThingToType_AndOnePlaceThatExists()
+    {
+        Quest("a", new QuestObjective { Id = "o", Type = "act", Room = "village:mill" });
+        Quest("b", new QuestObjective { Id = "o", Type = "act", Verb = "rub", Command = "examine", Room = "village:mill" });
+        Quest("c", new QuestObjective { Id = "o", Type = "act", Verb = "rub stone" });
+        Quest("d", new QuestObjective { Id = "o", Type = "act", Verb = "rub", Room = "village:mill", Item = "village:hoop" });
+        Quest("e", new QuestObjective { Id = "o", Type = "act", Verb = "rub", Item = "village:nothing" });
+        Quest("f", new QuestObjective { Id = "o", Type = "act", Verb = "salute", Npc = "village:nobody" });
+        Quest("g", new QuestObjective { Id = "o", Type = "act", Verb = "rub", Room = "village:nowhere" });
+        Quest("ok1", new QuestObjective { Id = "o", Type = "act", Verb = "rub", Item = "village:hoop" });
+        Quest("ok2", new QuestObjective { Id = "o", Type = "act", Verb = "salute", Npc = "village:miller", Pace = "calm", Hint = "never" });
+
+        var problems = Problems();
+
+        problems.Should().HaveCount(7);
+        problems.Should().Contain(p => p.Contains("'village:a'") && p.Contains("a verb or a command"));
+        problems.Should().Contain(p => p.Contains("'village:b'") && p.Contains("a verb or a command"));
+        problems.Should().Contain(p => p.Contains("'village:c'") && p.Contains("exactly one of room, npc or item"));
+        problems.Should().Contain(p => p.Contains("'village:d'") && p.Contains("exactly one of room, npc or item"));
+        problems.Should().Contain(p => p.Contains("'village:e'") && p.Contains("village:nothing"));
+        problems.Should().Contain(p => p.Contains("'village:f'") && p.Contains("village:nobody"));
+        problems.Should().Contain(p => p.Contains("'village:g'") && p.Contains("village:nowhere"));
+    }
+
+    [Fact]
+    public void PaceAndHint_HaveFixedValues_AndOnlyAnActHasThem()
+    {
+        Quest("a", new QuestObjective { Id = "o", Type = "act", Verb = "rub", Room = "village:mill", Pace = "slow" });
+        Quest("b", new QuestObjective { Id = "o", Type = "act", Verb = "rub", Room = "village:mill", Hint = "sometimes" });
+        Quest("c", new QuestObjective { Id = "o", Type = "visit", Target = "village:mill", Pace = "calm" });
+        Quest("d", new QuestObjective { Id = "o", Type = "visit", Target = "village:mill", Hint = "never" });
+        Quest("e", new QuestObjective { Id = "o", Type = "visit", Target = "village:mill", Item = "village:hoop" });
+        Quest("f", new QuestObjective { Id = "o", Type = "visit", Target = "village:mill", Command = "examine" });
+
+        var problems = Problems();
+
+        problems.Should().HaveCount(6);
+        problems.Should().Contain(p => p.Contains("'village:a'") && p.Contains("pace"));
+        problems.Should().Contain(p => p.Contains("'village:b'") && p.Contains("hint"));
+        problems.Should().Contain(p => p.Contains("'village:c'") && p.Contains("only an act"));
+        problems.Should().Contain(p => p.Contains("'village:d'") && p.Contains("only an act"));
+        problems.Should().Contain(p => p.Contains("'village:e'") && p.Contains("only an act"));
+        problems.Should().Contain(p => p.Contains("'village:f'") && p.Contains("only an act"));
+    }
+
+    [Fact]
+    public void AnOfferByVerbOrCommand_NeedsAGiverOrAnItem()
+    {
+        Quest("a").Offer = new QuestOffer { Verb = "lift sack" };
+        Quest("b").Offer = new QuestOffer { Command = "read" };
+        Quest("c").Offer = new QuestOffer { Command = "read", Item = "village:nothing" };
+        Quest("d").Offer = new QuestOffer { Verb = "lift", Command = "read", Item = "village:hoop" };
+        var ok = Quest("ok1");
+        ok.Giver = "village:miller";
+        ok.Offer = new QuestOffer { Verb = "lift sack" };
+        Quest("ok2").Offer = new QuestOffer { Command = "read", Item = "village:hoop" };
+
+        var problems = Problems();
+
+        problems.Should().HaveCount(4);
+        problems.Should().Contain(p => p.Contains("'village:a'") && p.Contains("giver or an item"));
+        problems.Should().Contain(p => p.Contains("'village:b'") && p.Contains("giver or an item"));
+        problems.Should().Contain(p => p.Contains("'village:c'") && p.Contains("village:nothing"));
+        problems.Should().Contain(p => p.Contains("'village:d'") && p.Contains("both"));
+    }
+
+    private (QuestValidator Validator, Tapestry.Engine.Interactions.InteractionRegistry Actions, CommandRegistry Commands) WithCommands()
+    {
+        var actions = new Tapestry.Engine.Interactions.InteractionRegistry();
+        var commands = new CommandRegistry();
+        commands.Register("examine", _ => { }, aliases: ["ex"], packName: "core", reportsSuccess: true);
+        commands.Register("get", _ => { }, packName: "core");
+        commands.Register("purge", _ => { }, packName: "core", roles: ["admin"]);
+        var validator = new QuestValidator(_bench.Quests, _bench.Choices, _bench.Lines, _bench.Rules, _catalog, _problems,
+            interactions: actions, commands: commands);
+        return (validator, actions, commands);
+    }
+
+    private static Tapestry.Engine.Interactions.Interaction Action(string name, string? verb = null, string? command = null, bool lenient = false) => new()
+    {
+        Name = name,
+        Owner = "village",
+        SourceFile = "scripts/actions.js",
+        Lenient = lenient,
+        Verb = verb,
+        Command = command,
+        Place = Tapestry.Engine.Interactions.InteractionPlace.Room,
+        PlaceId = "village:mill",
+        Check = (_, _) => Tapestry.Engine.Interactions.InteractionCheck.Live,
+        Run = (_, _) => { },
+    };
+
+    [Fact]
+    public void AnInteraction_MayNotSitInFrontOfAPrivilegedCommand()
+    {
+        var (validator, actions, _) = WithCommands();
+        actions.Register(Action("sweep", verb: "purge room"));
+
+        validator.Collect();
+
+        _problems.All.Should().ContainSingle().Which.Message.Should().Contain("purge").And.Contain("privileged");
+        _problems.All.Single().File.Should().Be("scripts/actions.js");
+    }
+
+    [Fact]
+    public void AnInteractionThatSharesAnOrdinaryCommandsWord_IsAllowed_AndSaidOnce()
+    {
+        var (validator, actions, _) = WithCommands();
+        actions.Register(Action("coin", verb: "get coin"));
+        actions.Register(Action("alias", verb: "ex mark"));
+        actions.Register(Action("rub", verb: "rub stone"));
+
+        validator.Collect();
+
+        _problems.All.Should().BeEmpty();
+        validator.Warnings.Should().HaveCount(2);
+        validator.Warnings.Should().Contain(w => w.Contains("get coin") && w.Contains("'get'"));
+        validator.Warnings.Should().Contain(w => w.Contains("ex mark") && w.Contains("'examine'"));
+    }
+
+    [Fact]
+    public void AWatchedCommand_MustExist_AndMustReportSuccess()
+    {
+        var (validator, actions, _) = WithCommands();
+        actions.Register(Action("a", command: "examine"));
+        actions.Register(Action("b", command: "get"));
+        actions.Register(Action("c", command: "polish"));
+
+        validator.Collect();
+
+        var problems = _problems.All.Select(p => p.Message).ToList();
+        problems.Should().HaveCount(2);
+        problems.Should().Contain(p => p.Contains("'get'") && p.Contains("does not report success"));
+        problems.Should().Contain(p => p.Contains("'polish'") && p.Contains("no such command"));
+    }
+
+    [Fact]
+    public void ALenientPacksInteraction_OnlyWarns()
+    {
+        var (validator, actions, _) = WithCommands();
+        actions.Register(Action("b", command: "get", lenient: true));
+
+        validator.Collect();
+
+        _problems.All.Should().ContainSingle().Which.Lenient.Should().BeTrue();
     }
 }

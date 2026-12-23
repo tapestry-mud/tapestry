@@ -189,6 +189,7 @@ public sealed class QuestFileLoader
         if (quest.Offer != null)
         {
             quest.Offer.Enter = FullOrNull(quest.Offer.Enter);
+            quest.Offer.Item = FullOrNull(quest.Offer.Item);
         }
         quest.Prereqs.QuestsCompleted = quest.Prereqs.QuestsCompleted.Select(Full).ToList();
         quest.Prereqs.QuestsNotCompleted = quest.Prereqs.QuestsNotCompleted.Select(Full).ToList();
@@ -197,6 +198,7 @@ public sealed class QuestFileLoader
             objective.Target = string.IsNullOrEmpty(objective.Target) ? objective.Target : Full(objective.Target);
             objective.Npc = FullOrNull(objective.Npc);
             objective.Room = FullOrNull(objective.Room);
+            objective.Item = FullOrNull(objective.Item);
             objective.On = FullOrNull(objective.On);
             objective.From = FullOrNull(objective.From);
         }
