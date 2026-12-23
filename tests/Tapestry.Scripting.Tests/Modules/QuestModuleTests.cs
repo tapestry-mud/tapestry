@@ -57,6 +57,23 @@ public class QuestModuleTests
         };
 
     [Fact]
+    public void RecordMilestone_OnlyCreditsActiveStoryGoalsOnce()
+    {
+        var (rt, world, registry) = BuildRuntime();
+        var quest = MakeQuest("test-story");
+        quest.Stages[0].Objectives.Add(new QuestObjective { Id = "song", Type = "milestone" });
+        registry.RegisterForTest(quest);
+        var player = new Entity("player", "Singer");
+        world.TrackEntity(player);
+        var call = $"tapestry.quests.recordMilestone('{player.Id}', 'test-story', 'song')";
+        EsmTest.Eval(rt, call).Should().Be(false);
+        EsmTest.Eval(rt, $"tapestry.quests.offer('{player.Id}', 'test-story')");
+        EsmTest.Eval(rt, call.Replace("'song'", "'obj-0'")).Should().Be(false);
+        EsmTest.Eval(rt, call).Should().Be(true);
+        EsmTest.Eval(rt, call).Should().Be(false);
+    }
+
+    [Fact]
     public void IsActive_ReturnsFalse_WhenQuestNotStarted()
     {
         var (rt, world, _) = BuildRuntime();

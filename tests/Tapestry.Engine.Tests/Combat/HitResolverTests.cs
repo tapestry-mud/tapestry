@@ -6,6 +6,19 @@ namespace Tapestry.Engine.Tests.Combat;
 
 public class HitResolverTests
 {
+    [Fact]
+    public void AttackName_UsesTheActualWeaponBeforeNaturalAttacks()
+    {
+        var attacker = CreateDefender();
+        Assert.Equal("punch", HitResolver.GetAttackName(attacker, null));
+        attacker.SetProperty("combat_name", "bite");
+        Assert.Equal("bite", HitResolver.GetAttackName(attacker, null));
+        var weapon = new Entity("item", "a rail maul");
+        Assert.Equal("rail maul", HitResolver.GetAttackName(attacker, weapon));
+        weapon.SetProperty("combat_name", "crushing blow");
+        Assert.Equal("crushing blow", HitResolver.GetAttackName(attacker, weapon));
+    }
+
     private Entity CreateAttacker(int dex = 10)
     {
         var entity = new Entity("player", "TestAttacker");

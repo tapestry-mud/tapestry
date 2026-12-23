@@ -9,6 +9,7 @@ namespace Tapestry.Scripting.Services;
 public class ApiMessaging
 {
     private readonly World _world;
+    private readonly EventBus? _events;
     private readonly SessionManager _sessions;
     private readonly IGmcpModuleAdapter _gmcp;
     private readonly CommandResponseContext _responseContext;
@@ -23,9 +24,11 @@ public class ApiMessaging
         IGmcpModuleAdapter gmcp,
         CommandResponseContext responseContext,
         VisibilityFilter visibility,
-        QuestMarkerService questMarkerService)
+        QuestMarkerService questMarkerService,
+        EventBus? events = null)
     {
         _world = world;
+        _events = events;
         _sessions = sessions;
         _gmcp = gmcp;
         _responseContext = responseContext;
@@ -40,6 +43,10 @@ public class ApiMessaging
     public string GetMotdColor() => _motdColor;
 
     // --- Core send ---
+
+    // Redundant visual aids (e.g. ASCII diagrams) belong in the terminal
+    // only. Normal prose still reaches Response.Feedback and its live region.
+    public void SendVisual(Guid entityId, string text) => _sessions.SendToPlayer(entityId, text);
 
     public void Send(Guid entityId, string text)
     {
@@ -79,6 +86,23 @@ public class ApiMessaging
     public void SendPrivate(Guid entityId, string text)
     {
         WatchBroadcastScope.Run(() => Send(entityId, text));
+    }
+
+    // Match the live room's area, not a player flag or a room-name prefix.
+    // Local prompts can replace the ambient narration in selected rooms.
+    public void SendToArea(string areaId, string text, IReadOnlySet<string>? excludeRooms = null)
+    {
+        if (string.IsNullOrWhiteSpace(areaId)) { return; }
+        foreach (var session in _sessions.AllSessions)
+        {
+            var player = session.PlayerEntity;
+            if (session.Phase != LoginPhase.Playing || player.LocationRoomId is not string roomId
+                || excludeRooms?.Contains(roomId) == true) { continue; }
+            if (string.Equals(_world.GetRoom(roomId)?.Area, areaId, StringComparison.OrdinalIgnoreCase))
+            {
+                _sessions.SendToPlayer(player.Id, text);
+            }
+        }
     }
 
     public void SendToRoomExcept(string roomId, string excludeIdStr, string text)
@@ -237,5 +261,12 @@ public class ApiMessaging
 
         lines.Add("");
         Send(entityId, string.Join("\r\n", lines));
+        _events?.Publish(new GameEvent
+        {
+            Type = "room.described",
+            SourceEntityId = entityId,
+            RoomId = room.Id,
+            Data = new Dictionary<string, object?> { ["brief"] = brief }
+        });
     }
 }

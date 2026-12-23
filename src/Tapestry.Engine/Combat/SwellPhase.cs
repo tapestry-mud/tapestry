@@ -13,14 +13,17 @@ public enum SwellCommitResult
     Accepted,
     NoSwellHere,
     NotInWindow,
-    AlreadyCommitted
+    AlreadyCommitted,
+    NotTarget,
+    TooEarly
 }
 
-/// <summary>Per-fight swell state, keyed by the boss entity id. Solo slice: one player target.</summary>
+/// <summary>Per-fight swell state, keyed by the boss entity id. One targeted responder at a time.</summary>
 internal sealed class SwellState
 {
     public SwellPhase Phase { get; set; } = SwellPhase.Baseline;
     public long PhaseEndsAtTick { get; set; }
+    public int ExtraWindowTicks { get; set; }
     public Guid PlayerId { get; set; }
     public string AttackLine { get; set; } = "";
     public string RequiredCounter { get; set; } = "";

@@ -63,6 +63,10 @@ public class QuestModule : IJintApiModule
                 return JsValue.Undefined;
             }),
 
+            recordMilestone = new Func<string, string, string, bool>((entityIdStr, questId, objectiveId) =>
+                Guid.TryParse(entityIdStr, out var id) && _world.GetEntity(id) is { } player &&
+                _questService.RecordMilestone(player, questId, objectiveId)),
+
             isActive = new Func<string, string, bool>((entityIdStr, questId) =>
             {
                 if (!Guid.TryParse(entityIdStr, out var id))

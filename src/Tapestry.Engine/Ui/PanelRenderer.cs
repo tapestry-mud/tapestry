@@ -117,9 +117,12 @@ public class PanelRenderer
             yield break;
         }
 
-        foreach (var segment in WrapContent(row.Content, contentWidth))
+        // Keep an authored inset on continuation lines as well as the first.
+        var inset = row.Content.StartsWith(' ') && contentWidth > 2 ? " " : "";
+        var inner = contentWidth - 2 * inset.Length;
+        foreach (var segment in WrapContent(row.Content, inner))
         {
-            yield return B + RenderInWidth(segment, contentWidth, row.Align) + B;
+            yield return B + inset + RenderInWidth(segment, inner, row.Align) + inset + B;
         }
     }
 

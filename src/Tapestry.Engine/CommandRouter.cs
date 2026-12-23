@@ -77,6 +77,12 @@ public class CommandRouter
                 {
                     case SwellCommitResult.Accepted:
                         break;
+                    case SwellCommitResult.NotTarget:
+                        _sessions.SendToPlayer(ctx.PlayerEntityId, "Only the fighter under attack can counter this blow.\r\n");
+                        break;
+                    case SwellCommitResult.TooEarly:
+                        _sessions.SendToPlayer(ctx.PlayerEntityId, "Too soon! You've committed and lost this opening.\r\n");
+                        break;
                     case SwellCommitResult.NotInWindow:
                         _sessions.SendToPlayer(ctx.PlayerEntityId, "Too soon - there's no opening yet.\r\n");
                         break;

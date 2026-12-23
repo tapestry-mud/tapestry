@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using System.Linq;
-using System.Text;
+using Tapestry.Engine.Text;
+using Tapestry.Engine.Ui;
 using Tapestry.Engine.Progression;
 using Tapestry.Shared;
 
@@ -25,6 +26,8 @@ public class QuestService
     private readonly IQuestScriptLoader? _scriptLoader;
     private readonly IQuestRewardDispatcher _rewards;
     private readonly IQuestPersistence _persistence;
+    private readonly PanelRenderer _panels;
+    private readonly OutputWidthService? _widths;
 
     // Tracks player entities by ID so AdvanceObjective/AbandonQuest can resolve them.
     private readonly Dictionary<Guid, Entity> _playerCache = new();
@@ -36,7 +39,9 @@ public class QuestService
         QuestConfig config,
         IQuestScriptLoader? scriptLoader,
         IQuestRewardDispatcher rewards,
-        IQuestPersistence persistence)
+        IQuestPersistence persistence,
+        PanelRenderer? panels = null,
+        OutputWidthService? widths = null)
     {
         _registry = registry;
         _stateRepo = stateRepo;
@@ -45,6 +50,8 @@ public class QuestService
         _scriptLoader = scriptLoader;
         _rewards = rewards;
         _persistence = persistence;
+        _panels = panels ?? new PanelRenderer();
+        _widths = widths;
     }
 
     public AcceptQuestResult AcceptQuest(Entity player, string questId, bool silent = false)
@@ -110,7 +117,7 @@ public class QuestService
                 && _scriptLoader.CallOnGranted(questId, player.Id);
             if (!scriptSuppresses)
             {
-                bannerText = BuildBanner(def, active);
+                bannerText = BuildBanner(player, def, active);
             }
         }
         else if (def.Script != null && _scriptLoader != null)
@@ -134,6 +141,27 @@ public class QuestService
         _persistence.Save(player.Name, state);
 
         return AcceptQuestResult.Accepted;
+    }
+
+    // Packs can record a one-time story beat. Engine-watched goals still require their events.
+    public bool RecordMilestone(Entity player, string questId, string objectiveId)
+    {
+        var active = _stateRepo.Get(player.Id)?.Active.FirstOrDefault(q => q.QuestId == questId);
+        if (active == null || !active.Objectives.Any(o => o.ObjectiveId == objectiveId && !o.Complete))
+        {
+            return false;
+        }
+
+        var stage = _registry.Get(questId)?.Stages.ElementAtOrDefault(active.StageIndex);
+        if (stage?.Objectives.Any(o => o.Id == objectiveId && o.Type == "milestone" && o.Count == 1) != true)
+        {
+            return false;
+        }
+
+        // A restored quest may have been accepted in a different server session.
+        _playerCache[player.Id] = player;
+        AdvanceObjective(player.Id, questId, objectiveId, 1);
+        return true;
     }
 
     public void AdvanceObjective(Guid playerId, string questId, string objectiveId, int amount)
@@ -360,69 +388,50 @@ public class QuestService
     private string GetPlayerName(Guid playerId) =>
         _playerCache.TryGetValue(playerId, out var entity) ? entity.Name : playerId.ToString();
 
-    private static string BuildBanner(QuestDefinition quest, ActiveQuest active)
+    private string BuildBanner(Entity player, QuestDefinition quest, ActiveQuest active)
     {
-        const int Width = 46;
-        var inner = Width - 4;
+        var effective = _widths?.Resolve(player) ?? 0;
+        var width = effective > 0 ? Math.Min(80, effective) : 80;
+        var stage = quest.Stages[active.StageIndex];
+        var title = "New Quest: " + quest.Name;
+        var kind = $"({quest.Type ?? "side"})";
+        var rows = new List<Row>();
 
-        var lines = new List<string>();
-        lines.Add("+" + new string('-', Width - 2) + "+");
-
-        var titleLeft = "New Quest: " + quest.Name;
-        var typeStr = quest.Type ?? "side";
-        var titleWidth = inner - 8;
-        var typeFormatted = typeStr.PadLeft(6);
-        var titleLine = "| " + titleLeft.PadRight(titleWidth) + " (" + typeFormatted + ") |";
-        lines.Add(titleLine);
-        lines.Add("|" + new string(' ', Width - 2) + "|");
-
-        var stage = quest.Stages?.ElementAtOrDefault(active.StageIndex);
-        if (!string.IsNullOrEmpty(stage?.Description))
+        void AddText(string text)
         {
-            foreach (var line in WordWrap(stage.Description, inner))
+            foreach (var line in text.Replace("\r\n", "\n").Split('\n'))
             {
-                lines.Add("| " + line.PadRight(inner) + " |");
+                if (string.IsNullOrWhiteSpace(line)) { continue; }
+                rows.Add(new TextRow { Content = " " + line, Wrap = true });
             }
-            lines.Add("|" + new string(' ', Width - 2) + "|");
         }
 
-        foreach (var obj in active.Objectives)
+        if (title.Length + kind.Length + 5 <= width)
         {
-            var objDef = stage?.Objectives.FirstOrDefault(o => o.Id == obj.ObjectiveId);
-            var desc = objDef?.Description ?? obj.ObjectiveId;
-            var progress = $"[{obj.Current}/{obj.Required}]";
-            var descWidth = inner - progress.Length - 1;
-            lines.Add("| " + desc.PadRight(descWidth) + " " + progress + " |");
+            rows.Add(new TitleRow { Left = title, Right = kind });
         }
-
-        lines.Add("|" + new string(' ', Width - 2) + "|");
-        var footerText = "Type 'quests' to track progress.";
-        lines.Add("| " + footerText.PadRight(inner) + " |");
-        lines.Add("+" + new string('-', Width - 2) + "+");
-
-        return "\r\n" + string.Join("\r\n", lines) + "\r\n";
-    }
-
-    private static IEnumerable<string> WordWrap(string text, int width)
-    {
-        var words = text.Split(' ');
-        var current = new StringBuilder();
-        foreach (var word in words)
+        else
         {
-            if (current.Length + word.Length + 1 > width && current.Length > 0)
-            {
-                yield return current.ToString();
-                current.Clear();
-            }
-            if (current.Length > 0)
-            {
-                current.Append(' ');
-            }
-            current.Append(word);
+            AddText($"{title} {kind}");
         }
-        if (current.Length > 0)
+        if (!stage.Objectives.Any(o => o.Description == stage.Description))
         {
-            yield return current.ToString();
+            AddText(stage.Description);
         }
+        foreach (var objective in active.Objectives)
+        {
+            var description = stage.Objectives.FirstOrDefault(o => o.Id == objective.ObjectiveId)?.Description;
+            if (string.IsNullOrWhiteSpace(description)) { description = objective.ObjectiveId; }
+            AddText($"[{objective.Current}/{objective.Required}] {description}");
+        }
+
+        return "\r\n" + _panels.Render(new Panel
+        {
+            Width = width,
+            Sections = [
+                new Section { Rows = rows },
+                new Section { Rows = [new FooterRow { Content = " QUESTS to track" }] }
+            ]
+        }) + "\r\n";
     }
 }

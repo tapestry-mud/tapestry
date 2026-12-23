@@ -246,7 +246,7 @@ public class PackValidator
 
         foreach (var template in _itemRegistry.AllTemplates)
         {
-            count += ValidateEntityTags(template.Id, template.Tags, "item", manifests);
+            count += ValidateEntityTags(template.Id, template.Tags, "item", manifests, IsAreaItem(template));
         }
 
         foreach (var room in _world.AllRooms)
@@ -261,9 +261,10 @@ public class PackValidator
         string entityId,
         IEnumerable<string> tags,
         string entityType,
-        Dictionary<string, PackManifest> manifestsByName)
+        Dictionary<string, PackManifest> manifestsByName,
+        bool areaScoped = false)
     {
-        var packName = entityId.Contains(':') ? entityId.Split(':', 2)[0] : null;
+        var packName = !areaScoped && entityId.Contains(':') ? entityId.Split(':', 2)[0] : null;
         var isRuntime = IsRuntimeNamespace(packName);
 
         if (packName != null && !manifestsByName.ContainsKey(packName) && !isRuntime)
@@ -307,16 +308,26 @@ public class PackValidator
         return count;
     }
 
+    // A side-car named area:item has no pack context. Preserve the normal
+    // dependency rules if the prefix is also a real pack namespace.
+    private bool IsAreaItem(ItemTemplate template) =>
+        template.IsAreaScoped && !_manifestProvider.LoadedPacks.Any(m =>
+            template.Id.StartsWith(PackLoader.PackNamespace(m.Name) + ":", StringComparison.OrdinalIgnoreCase));
+
     private int ValidateProperties()
     {
         var count = 0;
 
-        foreach (var (id, entityType, packName, getKeys, getRaw) in GetAllLoadedEntityData())
+        foreach (var (id, entityType, packName, areaScoped, getKeys, getRaw) in GetAllLoadedEntityData())
         {
             var isLenient = IsLenientPack(packName);
             foreach (var key in getKeys())
             {
-                if (!_propertyRegistry.TryResolve(key, packName, out var entry))
+                // As with saved inventory, accept only unambiguous properties.
+                var resolved = areaScoped
+                    ? _propertyRegistry.TryResolveByName(key, out var entry)
+                    : _propertyRegistry.TryResolve(key, packName, out entry);
+                if (!resolved)
                 {
                     var message = $"Entity '{id}' (type={entityType}) in pack '{packName}' has unregistered property '{key}'";
                     if (isLenient)
@@ -417,24 +428,25 @@ public class PackValidator
         };
     }
 
-    private IEnumerable<(string id, string entityType, string? packName, Func<IEnumerable<string>> getKeys, Func<string, object?> getRaw)> GetAllLoadedEntityData()
+    private IEnumerable<(string id, string entityType, string? packName, bool areaScoped, Func<IEnumerable<string>> getKeys, Func<string, object?> getRaw)> GetAllLoadedEntityData()
     {
         foreach (var template in _spawnManager.AllTemplates)
         {
             var entity = template.CreateEntity();
             var packName = template.Id.Contains(':') ? template.Id.Split(':', 2)[0] : null;
-            yield return (template.Id, entity.Type, packName, entity.GetAllPropertyKeys, entity.GetRawProperty);
+            yield return (template.Id, entity.Type, packName, false, entity.GetAllPropertyKeys, entity.GetRawProperty);
         }
         foreach (var template in _itemRegistry.AllTemplates)
         {
             var entity = template.CreateEntity();
             var packName = template.Id.Contains(':') ? template.Id.Split(':', 2)[0] : null;
-            yield return (template.Id, entity.Type, packName, entity.GetAllPropertyKeys, entity.GetRawProperty);
+            var areaScoped = IsAreaItem(template);
+            yield return (template.Id, entity.Type, areaScoped ? null : packName, areaScoped, entity.GetAllPropertyKeys, entity.GetRawProperty);
         }
         foreach (var room in _world.AllRooms)
         {
             var packName = room.Id.Contains(':') ? room.Id.Split(':', 2)[0] : null;
-            yield return (room.Id, "room", packName, room.GetAllPropertyKeys, room.GetRawProperty);
+            yield return (room.Id, "room", packName, false, room.GetAllPropertyKeys, room.GetRawProperty);
         }
     }
 }

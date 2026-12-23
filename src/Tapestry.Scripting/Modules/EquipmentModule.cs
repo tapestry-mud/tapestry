@@ -210,10 +210,18 @@ public class EquipmentModule : IJintApiModule
                     }
                     else
                     {
+                        // SpawnManager stores template gear under the base name.
+                        // Show it once in the first vacant sub-slot alongside indexed gear.
+                        var unindexed = entity.Type == EntityTypes.Npc ? entity.GetEquipment(slotDef.Name) : null;
                         for (var i = 0; i < slotDef.Max; i++)
                         {
                             var slotKey = $"{slotDef.Name}:{i}";
                             var equipped = entity.GetEquipment(slotKey);
+                            if (equipped == null && unindexed != null)
+                            {
+                                equipped = unindexed;
+                                unindexed = null;
+                            }
                             result.Add(new
                             {
                                 slot = slotKey,

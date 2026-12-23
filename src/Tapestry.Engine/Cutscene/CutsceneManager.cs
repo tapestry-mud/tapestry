@@ -79,7 +79,7 @@ public class CutsceneManager
 
         if (skippable)
         {
-            session.Send("(type skip to skip)\r\n");
+            session.Send("\r\nType SKIP to fast-forward.\r\n\r\n");
         }
 
         EmitBeat(session, instance, currentTick);

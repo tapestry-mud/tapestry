@@ -57,6 +57,15 @@ public class CombatManager
         }
     }
 
+    public static bool IsCounterTrainer(Entity target) =>
+        target.Type == EntityTypes.Npc && target.HasTag("counter_trainer")
+        && !string.IsNullOrEmpty(target.GetProperty<string>("swell_window"));
+
+    public bool CanStartDrill(Entity attacker, Entity target) =>
+        IsCounterTrainer(target) && attacker.Type == EntityTypes.Player
+        && attacker.LocationRoomId != null && attacker.LocationRoomId == target.LocationRoomId
+        && !IsInCombat(attacker.Id) && !IsInCombat(target.Id);
+
     public bool Engage(Entity attacker, Entity target, long currentTick = 0)
     {
         if (target.HasTag("no_kill"))
@@ -64,7 +73,11 @@ public class CombatManager
             return false;
         }
 
-        if (attacker.LocationRoomId != null)
+        if (IsCounterTrainer(target))
+        {
+            if (!CanStartDrill(attacker, target)) { return false; }
+        }
+        else if (attacker.LocationRoomId != null)
         {
             var room = _world.GetRoom(attacker.LocationRoomId);
             if (room != null && room.HasTag("safe"))

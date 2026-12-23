@@ -58,9 +58,16 @@ public class AuthoredItemLoader
             {
                 // Pass the PropertyRegistry so `ac` resolves to Dictionary<string,int> (MapInt).
                 var def = YamlContentLoader.LoadItem(File.ReadAllText(file), _properties);
+                var area = Directory.GetParent(file)?.Parent?.Name;
                 var template = new ItemTemplate
                 {
                     Id = def.Id,
+                    IsAreaScoped = area != null && def.Id.StartsWith(area + ":", StringComparison.Ordinal),
+                    Modifiers = def.Modifiers.Select(m => new ItemTemplate.ModifierEntry
+                    {
+                        Stat = m.Stat,
+                        Value = m.Value
+                    }).ToList(),
                     Name = def.Name,
                     Type = def.Type,
                     Tags = new List<string>(def.Tags),

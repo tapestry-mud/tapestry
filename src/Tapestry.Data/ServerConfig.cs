@@ -294,6 +294,9 @@ public class GameSection
     /// </summary>
     public string SpawnRoom { get; set; } = "tapestry-core:recall";
 
+    /// <summary>Disable when the world presents its own first room after an intro.</summary>
+    public bool LookOnCreation { get; set; } = true;
+
     public int TicksPerGameHour { get; set; } = 600;
     public int[] PeriodBoundaries { get; set; } = [5, 8, 18, 20]; // dawn, day, dusk, night
     public float DefaultOccupiedModifier { get; set; } = 3.0f;

@@ -9,6 +9,21 @@ public static class HitResolver
     public const string UnarmedDamageType = "bash";
     private const int BaseAC = 10;
 
+    public static string GetAttackName(Entity attacker, Entity? weapon)
+    {
+        var label = (weapon ?? attacker).GetProperty<string>(CombatProperties.CombatName);
+        if (!string.IsNullOrWhiteSpace(label)) { return label; }
+        if (weapon == null) { return "punch"; }
+
+        var name = weapon.Name;
+        var space = name.IndexOf(' ');
+        if (space > 0 && name[..space] is "a" or "an" or "the")
+        {
+            return name[(space + 1)..];
+        }
+        return name;
+    }
+
     public static string GetWeaponDamageType(Entity? weapon)
     {
         if (weapon == null)

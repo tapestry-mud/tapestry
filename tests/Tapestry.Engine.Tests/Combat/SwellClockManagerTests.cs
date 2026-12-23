@@ -31,6 +31,34 @@ public class SwellClockManagerTests
         return new SwellClockManager(_world, _eventBus, _combat, _validators, vitalsService: _vitalsService);
     }
 
+    [Theory]
+    [InlineData("full")]
+    [InlineData("shape")]
+    [InlineData("hidden")]
+    public void Opening_OnlyFullTellSuppliesAnswer(string tell)
+    {
+        var clock = Setup();
+        var player = CreatePlayer();
+        var boss = CreateBoss();
+        boss.SetProperty("swell_tell", tell);
+        Assert.True(_combat.Engage(player, boss));
+        clock.AdvanceAll(0);
+        clock.AdvanceAll(2);
+        clock.AdvanceAll(4);
+        var window = Assert.Single(_events, e => e.Type == "combat.swell.window");
+        if (tell == "full")
+        {
+            var answer = RequiredCounterFromTelegraph();
+            Assert.Equal(answer, window.Data["counter"]);
+            Assert.Equal($"An opening! [{answer}]", window.Data["text"]);
+        }
+        else
+        {
+            Assert.Null(window.Data["counter"]);
+            Assert.Equal("An opening!", window.Data["text"]);
+        }
+    }
+
     private Entity CreatePlayer(int hp = 100)
     {
         var entity = new Entity("player", "Travis");
@@ -73,6 +101,126 @@ public class SwellClockManagerTests
         _room.AddEntity(entity);
         _world.TrackEntity(entity);
         return entity;
+    }
+
+    [Theory]
+    [InlineData("correct")]
+    [InlineData("wrong")]
+    [InlineData("timeout")]
+    public void SafeDrill_UsesRealWindow_ResetsWithoutDeathOrPlayerDamage(string answer)
+    {
+        var clock = Setup();
+        RegisterDefaultValidator();
+        var player = CreatePlayer();
+        var next = CreatePlayer();
+        var dummy = CreateBoss();
+        _room.AddTag("safe");
+        Assert.False(_combat.Engage(player, dummy));
+        dummy.AddTag("counter_trainer");
+        Assert.False(_combat.Engage(dummy, player));
+        Assert.True(_combat.Engage(player, dummy));
+        Assert.False(_combat.Engage(next, dummy));
+        var hp = new List<int>();
+        _eventBus.Subscribe("entity.vital.changed", e => hp.Add((int)e.Data["new"]!));
+        _eventBus.Subscribe("entity.vital.depleted", e => _events.Add(e));
+        _eventBus.Subscribe("combat.practice.finished", e => _events.Add(e));
+
+        clock.AdvanceAll(0);
+        Assert.Equal(SwellCommitResult.NotInWindow, clock.TryCommit(player.Id, "brace"));
+        clock.AdvanceAll(2);
+        if (answer != "timeout")
+        {
+            var verb = answer == "correct" ? RequiredCounterFromTelegraph() : WrongCounterFromTelegraph();
+            Assert.Equal(SwellCommitResult.Accepted, clock.TryCommit(player.Id, verb));
+        }
+        clock.AdvanceAll(6);
+        Assert.Equal(answer == "correct" ? new[] { 0, 200 } : Array.Empty<int>(), hp);
+        Assert.Equal(100, player.Stats.Hp);
+        Assert.Equal(200, dummy.Stats.Hp);
+        Assert.DoesNotContain(_events, e => e.Type == "entity.vital.depleted");
+        var result = Assert.Single(_events, e => e.Type == "combat.practice.finished");
+        Assert.Equal(answer == "correct", result.Data["success"]);
+        Assert.False(_combat.IsInCombat(player.Id));
+        Assert.True(_combat.Engage(next, dummy));
+    }
+
+    [Fact]
+    public void TargetLeavesDuringWindow_ReleaseOldHoldAndGiveSurvivorFreshTell()
+    {
+        var clock = Setup();
+        var first = CreatePlayer();
+        var second = CreatePlayer();
+        var boss = CreateBoss();
+        _combat.Engage(first, boss);
+        _combat.Engage(second, boss);
+        clock.AdvanceAll(0);
+        clock.AdvanceAll(2);
+        clock.AdvanceAll(4);
+        Assert.Equal(SwellCommitResult.NotTarget, clock.TryCommit(second.Id, "brace"));
+        Assert.Equal(SwellCommitResult.Accepted, clock.TryCommit(first.Id, "brace"));
+        _combat.RemoveEntityFromAllCombat(first.Id);
+        _room.RemoveEntity(first);
+        clock.AdvanceAll(5);
+        Assert.Equal(first.Id.ToString(), _events.Last().Data["targetId"]);
+        Assert.Equal("combat.swell.abandoned", _events.Last().Type);
+        _events.Clear();
+        clock.AdvanceAll(7);
+        clock.AdvanceAll(9);
+        Assert.Equal(new[] { "combat.swell.telegraph", "combat.swell.window" }, _events.Select(e => e.Type));
+        Assert.All(_events, e => Assert.Equal(second.Id.ToString(), e.Data["targetId"]));
+        Assert.Equal(SwellCommitResult.Accepted, clock.TryCommit(second.Id, "sidestep"));
+    }
+
+    [Fact]
+    public void RespawnBeforeCombatCleanup_CannotTakeARemoteHit()
+    {
+        var clock = Setup();
+        var first = CreatePlayer();
+        var second = CreatePlayer();
+        var boss = CreateBoss();
+        _combat.Engage(first, boss);
+        _combat.Engage(second, boss);
+        clock.AdvanceAll(0);
+        clock.AdvanceAll(2);
+        clock.AdvanceAll(4);
+        _room.RemoveEntity(first);
+        new Room("core:recall", "Recall", "").AddEntity(first);
+        Assert.Equal(SwellCommitResult.NotTarget, clock.TryCommit(first.Id, "brace"));
+        Assert.False(clock.TryExtendWindow(boss.Id, 20));
+        clock.AdvanceAll(8);
+        Assert.Equal(100, first.Stats.Hp);
+        Assert.Equal("combat.swell.abandoned", _events.Last().Type);
+        _combat.RemoveEntityFromAllCombat(first.Id);
+        clock.AdvanceAll(9);
+        clock.AdvanceAll(11);
+        Assert.Equal(second.Id.ToString(), _events.Last().Data["targetId"]);
+    }
+
+    [Theory]
+    [InlineData(2)]
+    [InlineData(5)]
+    public void Extension_AppliesOnlyToCurrentUnansweredBlow(int helperTick)
+    {
+        var clock = Setup();
+        var player = CreatePlayer();
+        var boss = CreateBoss();
+        _combat.Engage(player, boss);
+        clock.AdvanceAll(0);
+        Assert.False(clock.TryExtendWindow(boss.Id, 20));
+        clock.AdvanceAll(2);
+        if (helperTick == 5) { clock.AdvanceAll(4); clock.AdvanceAll(5); }
+        Assert.True(clock.TryExtendWindow(boss.Id, 20));
+        Assert.False(clock.TryExtendWindow(boss.Id, 20));
+        if (helperTick == 2) { clock.AdvanceAll(4); }
+        clock.AdvanceAll(8);
+        Assert.Equal("combat.swell.window", _events.Last().Type);
+        clock.AdvanceAll(28);
+        Assert.Equal("combat.swell.resolve", _events.Last().Type);
+        clock.AdvanceAll(30);
+        clock.AdvanceAll(32);
+        clock.AdvanceAll(36);
+        Assert.Equal(2, _events.Count(e => e.Type == "combat.swell.resolve"));
+        Assert.Equal(4, boss.GetProperty<int>("swell_window_ticks"));
     }
 
     [Fact]
@@ -308,6 +456,62 @@ public class SwellClockManagerTests
         clock.AdvanceAll(8); // timeout -> weather -> resolve
 
         Assert.Equal(100 - 8, player.Stats.Hp);      // 8% of 100
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void EarlyCounter_SpendsOnlyThisOpening_AndWhiffsOnceAtImpact(bool correct)
+    {
+        var clock = Setup();
+        RegisterDefaultValidator();
+        var player = CreatePlayer();
+        var ally = CreatePlayer();
+        var boss = CreateBoss();
+        boss.SetProperty("swell_early_whiff", "Caught off balance.");
+        Assert.True(_combat.Engage(player, boss));
+        Assert.True(_combat.Engage(ally, boss));
+        clock.AdvanceAll(0);
+        clock.AdvanceAll(2);
+        var answer = RequiredCounterFromTelegraph();
+        Assert.Equal(SwellCommitResult.NotTarget, clock.TryCommit(ally.Id, answer));
+        Assert.Equal(SwellCommitResult.TooEarly, clock.TryCommit(player.Id,
+            correct ? answer : WrongCounterFromTelegraph()));
+        Assert.Equal(SwellCommitResult.AlreadyCommitted, clock.TryCommit(player.Id, answer));
+        Assert.False(clock.TryExtendWindow(boss.Id, 20));
+        Assert.Equal(100, player.Stats.Hp);
+        clock.AdvanceAll(4);
+        Assert.DoesNotContain(_events, e => e.Type == "combat.swell.window");
+        Assert.Equal("Caught off balance.", Assert.Single(_events, e => e.Type == "combat.swell.resolve").Data["text"]);
+        Assert.Equal(90, player.Stats.Hp);
+        Assert.Equal(100, ally.Stats.Hp);
+        Assert.Equal(200, boss.Stats.Hp);
+        clock.AdvanceAll(6);
+        clock.AdvanceAll(8);
+        Assert.Equal(SwellCommitResult.Accepted, clock.TryCommit(player.Id, RequiredCounterFromTelegraph()));
+        clock.AdvanceAll(9);
+        Assert.Equal(90, player.Stats.Hp);
+        Assert.Equal(170, boss.Stats.Hp);
+    }
+
+    [Fact]
+    public void EarlyDrill_EndsHarmlesslyWithoutOfferingAnotherAttempt()
+    {
+        var clock = Setup();
+        RegisterDefaultValidator();
+        var player = CreatePlayer();
+        var dummy = CreateBoss();
+        dummy.AddTag("counter_trainer");
+        dummy.SetProperty("swell_early_whiff", "Wait for the opening.");
+        Assert.True(_combat.Engage(player, dummy));
+        clock.AdvanceAll(0);
+        Assert.Equal(SwellCommitResult.TooEarly, clock.TryCommit(player.Id, RequiredCounterFromTelegraph()));
+        clock.AdvanceAll(2);
+        Assert.Equal(100, player.Stats.Hp);
+        Assert.Equal(200, dummy.Stats.Hp);
+        Assert.False(_combat.IsInCombat(player.Id));
+        Assert.DoesNotContain(_events, e => e.Type == "combat.swell.window");
+        Assert.True(_combat.Engage(player, dummy));
     }
 
     [Fact]

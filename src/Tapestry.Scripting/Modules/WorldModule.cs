@@ -72,6 +72,9 @@ public class WorldModule : IJintApiModule
             // JintDelegateArityTests), so the null check is load-bearing back-compat.
             sendRoomDescription = new Action<string, JsValue?>((entityId, brief) =>
                 _messaging.SendRoomDescription(entityId, brief is not null && brief.IsBoolean() && brief.AsBoolean())),
+            sendToArea = new Action<string, string, object[]?>((areaId, text, except) =>
+                _messaging.SendToArea(areaId, text, except?.Select(id => id.ToString() ?? "")
+                    .ToHashSet(StringComparer.OrdinalIgnoreCase))),
             sendToRoomExcept = new Action<string, string, string>(_messaging.SendToRoomExcept),
             sendToRoomExceptMany = new Action<string, object[], string>((roomId, excludeArray, text) =>
             {
@@ -148,6 +151,13 @@ public class WorldModule : IJintApiModule
             }),
             // Slice C: like send, but this write is NOT mirrored to watch spectators (a private DM).
             // The viewer pack's tell/reply override uses this for the recipient's line.
+            sendVisual = new Action<string, string>((entityIdStr, text) =>
+            {
+                if (Guid.TryParse(entityIdStr, out var entityId))
+                {
+                    _messaging.SendVisual(entityId, text);
+                }
+            }),
             sendPrivate = new Action<string, string>((entityIdStr, text) =>
             {
                 if (Guid.TryParse(entityIdStr, out var entityId))

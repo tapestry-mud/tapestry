@@ -117,6 +117,25 @@ public class ShopServiceTests
     }
 
     [Fact]
+    public void OfferAndSale_UseKeywordsAndRejectAmbiguousOrStaleSelections()
+    {
+        Setup();
+        var player = CreatePlayer();
+        var npc = CreateShopkeeper();
+        var sword = _itemRegistry.CreateItem("core:short-sword")!;
+        sword.AddKeyword("blade");
+        player.AddToContents(sword);
+        Assert.Equal(25, _shop.Value(player, npc, "blade").Price);
+        Assert.Equal(25, _shop.Value(player, npc, "sword").Price);
+        var other = _itemRegistry.CreateItem("core:short-sword")!;
+        player.AddToContents(other);
+        Assert.Equal(ShopReason.AmbiguousItem, _shop.Sell(player, npc, "sword").Reason);
+        Assert.Equal(ShopReason.Ok, _shop.Sell(player, npc, other.Id.ToString()).Reason);
+        Assert.Equal(ShopReason.ItemNotInInventory, _shop.Sell(player, npc, other.Id.ToString()).Reason);
+        Assert.Same(sword, Assert.Single(player.Contents));
+    }
+
+    [Fact]
     public void Sell_RejectsNoSellItem()
     {
         Setup();

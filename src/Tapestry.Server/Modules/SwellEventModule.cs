@@ -39,6 +39,11 @@ public class SwellEventModule : IGameModule
                 _sessions.GetByEntityId(targetId)?.OpenPromptHold(SwellHoldOwner);
             }
 
+            if (evt.Type == "combat.swell.window" && evt.Data.TryGetValue("counter", out var verb)
+                && verb is string { Length: > 0 } counter)
+            {
+                text = $"An opening! [<highlight>{counter}</highlight>]";
+            }
             _sessions.SendToPlayer(targetId, text + "\r\n");
 
             if (evt.Type == "combat.swell.resolve")
