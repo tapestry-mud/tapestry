@@ -138,6 +138,7 @@ public sealed class QuestValidator
             CheckQuest(quest);
         }
         CheckOfferWords();
+        CheckAnswerWords();
         CheckChoices();
         CheckLines();
         CheckCycles();
@@ -312,6 +313,38 @@ public sealed class QuestValidator
             }
         }
 
+        // A keyword a player cannot type, or one with no words in it, would never be heard.
+        void Keywords(IReadOnlyList<string>? keywords, string where)
+        {
+            if (keywords == null)
+            {
+                return;
+            }
+            if (keywords.Count == 0)
+            {
+                Problem($"{where} is empty. List a word, or leave it out");
+                return;
+            }
+
+            var seen = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var keyword in keywords)
+            {
+                var phrase = QuestInteractions.KeywordPhrase(keyword);
+                if (phrase.Length == 0)
+                {
+                    Problem($"{where} has an entry with no words in it");
+                }
+                else if (keyword.Any(c => c > 126 || c < 32))
+                {
+                    Problem($"{where} entry '{keyword}' must be plain 7-bit ASCII");
+                }
+                else if (!seen.Add(phrase))
+                {
+                    Problem($"{where} lists '{phrase}' twice");
+                }
+            }
+        }
+
         Need(_catalog.MobExists(quest.Giver ?? ""), "NPC", quest.Giver, "giver");
         Need(_choices.Get(quest.Choice ?? "") != null, "choice", quest.Choice, "choice");
 
@@ -321,6 +354,12 @@ public sealed class QuestValidator
             {
                 Problem("has offer.say but no giver to say it to");
             }
+            var byKeyword = quest.Offer.Keywords != null;
+            if (byKeyword && string.IsNullOrEmpty(quest.Giver))
+            {
+                Problem("has offer.keywords but no giver to say them to");
+            }
+            Keywords(quest.Offer.Keywords, "offer.keywords");
             var byVerb = !string.IsNullOrWhiteSpace(quest.Offer.Verb);
             var byCommand = !string.IsNullOrWhiteSpace(quest.Offer.Command);
             if (byVerb && byCommand)
@@ -335,9 +374,9 @@ public sealed class QuestValidator
             {
                 Problem("has an offer by verb or command, but neither a giver or an item to do it to");
             }
-            if (string.IsNullOrWhiteSpace(quest.Offer.Say) && string.IsNullOrEmpty(quest.Offer.Enter) && !byVerb && !byCommand)
+            if (string.IsNullOrWhiteSpace(quest.Offer.Say) && string.IsNullOrEmpty(quest.Offer.Enter) && !byVerb && !byCommand && !byKeyword)
             {
-                Problem("has an offer without say, verb, command or enter, so nothing can start it");
+                Problem("has an offer without say, keywords, verb, command or enter, so nothing can start it");
             }
             Need(_catalog.ItemExists(quest.Offer.Item ?? ""), "item", quest.Offer.Item, "offer.item");
             OneOf(quest.Offer.Pace, QuestInteractions.Paces, "offer.pace");
@@ -432,7 +471,9 @@ public sealed class QuestValidator
                         }
                         break;
                     case "respond":
-                        Requires(!string.IsNullOrWhiteSpace(objective.Say) && !string.IsNullOrEmpty(objective.Npc), "say and npc");
+                        Requires((!string.IsNullOrWhiteSpace(objective.Say) || objective.Keywords != null) && !string.IsNullOrEmpty(objective.Npc),
+                            "say or keywords, and npc");
+                        Keywords(objective.Keywords, where + " keywords");
                         break;
                     case "act":
                         if (string.IsNullOrWhiteSpace(objective.Verb) == string.IsNullOrWhiteSpace(objective.Command))
@@ -494,6 +535,10 @@ public sealed class QuestValidator
                         }
                     }
                 }
+                if (objective.Keywords != null && objective.Type != "respond")
+                {
+                    Problem($"{where} sets keywords, which only a respond has");
+                }
                 if (objective.From != null && objective.Type != "loot")
                 {
                     Problem($"{where} sets from, which only a loot objective has");
@@ -537,6 +582,80 @@ public sealed class QuestValidator
             var first = group.First();
             _problems.Add(first.PackName ?? "(unknown pack)", group.All(q => q.Lenient), first.SourceFile,
                 $"quests {string.Join(" and ", group.Select(q => $"'{q.Id}'"))} are both offered by '{group.Key.Giver}' on the word '{group.Key.Word}'");
+        }
+
+        var heard =
+            from quest in _quests.All()
+            where quest.Offer != null && !string.IsNullOrEmpty(quest.Giver)
+            from phrase in QuestInteractions.KeywordPhrases(quest.Offer!.Keywords)
+            group quest by (quest.Giver, Phrase: phrase);
+
+        foreach (var group in heard.Where(g => g.Count() > 1))
+        {
+            var first = group.First();
+            _problems.Add(first.PackName ?? "(unknown pack)", group.All(q => q.Lenient), first.SourceFile,
+                $"quests {string.Join(" and ", group.Select(q => $"'{q.Id}'"))} are both offered by '{group.Key.Giver}' on the keyword '{group.Key.Phrase}'");
+        }
+    }
+
+    // One sentence advances one answer. Two answers in one stage that hear the same thing
+    // from the same NPC cannot be told apart, so that is a problem. Two quests doing it can
+    // be, by which was taken first, so that is only worth knowing about, and only when a
+    // player could hold both at once.
+    private void CheckAnswerWords()
+    {
+        static IEnumerable<(string Kind, string Phrase)> Heard(QuestObjective objective)
+        {
+            var word = QuestInteractions.Normalize(objective.Say);
+            if (word.Length > 0)
+            {
+                yield return ("word", word);
+            }
+            foreach (var phrase in QuestInteractions.KeywordPhrases(objective.Keywords))
+            {
+                yield return ("keyword", phrase);
+            }
+        }
+
+        var lineOf = new Dictionary<string, string>();
+        foreach (var line in _lines.All())
+        {
+            foreach (var chapter in line.Chapters)
+            {
+                lineOf.TryAdd(chapter, line.Id);
+            }
+        }
+
+        // Options of one choice are never held together, and neither are chapters of one line.
+        string HeldWith(QuestDefinition quest) =>
+            !string.IsNullOrEmpty(quest.Choice) ? "choice:" + quest.Choice
+            : lineOf.TryGetValue(quest.Id, out var line) ? "line:" + line
+            : "quest:" + quest.Id;
+
+        var heard =
+            from quest in _quests.All()
+            from stage in quest.Stages
+            from objective in stage.Objectives
+            where objective.Type == "respond" && !string.IsNullOrEmpty(objective.Npc)
+            from trigger in Heard(objective)
+            group (Quest: quest, Stage: stage, Objective: objective) by (objective.Npc, trigger.Kind, trigger.Phrase);
+
+        foreach (var group in heard)
+        {
+            foreach (var stage in group.GroupBy(h => (h.Quest, h.Stage)).Where(g => g.Count() > 1))
+            {
+                var quest = stage.Key.Quest;
+                _problems.Add(quest.PackName ?? "(unknown pack)", quest.Lenient, quest.SourceFile,
+                    $"quest '{quest.Id}' stage '{stage.Key.Stage.Id}' has objectives {string.Join(" and ", stage.Select(h => $"'{h.Objective.Id}'"))} "
+                    + $"both answering '{group.Key.Npc}' on the {group.Key.Kind} '{group.Key.Phrase}'");
+            }
+
+            var quests = group.Select(h => h.Quest).Distinct().ToList();
+            if (quests.Select(HeldWith).Distinct(StringComparer.Ordinal).Count() > 1)
+            {
+                _warnings.Add($"[{quests[0].PackName}] {quests[0].SourceFile}: quests {string.Join(" and ", quests.Select(q => $"'{q.Id}'"))} "
+                    + $"both answer '{group.Key.Npc}' on the {group.Key.Kind} '{group.Key.Phrase}'. One sentence advances only one of them.");
+            }
         }
     }
 

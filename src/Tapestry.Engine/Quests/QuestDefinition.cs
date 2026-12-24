@@ -68,8 +68,14 @@ public class QuestOffer
     /// <summary>For verb and command: "active" (default) or "never".</summary>
     public string? Hint { get; set; }
 
-    /// <summary>What the player says in the giver's room.</summary>
+    /// <summary>The exact phrase the player says in the giver's room. It must be the whole sentence.</summary>
     public string? Say { get; set; }
+
+    /// <summary>
+    /// Beside or instead of say: words or short phrases that offer the quest when any one of
+    /// them is heard as whole words anywhere in what the player says in the giver's room.
+    /// </summary>
+    public List<string>? Keywords { get; set; }
 
     /// <summary>Room that offers the quest on entry.</summary>
     public string? Enter { get; set; }

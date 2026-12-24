@@ -36,8 +36,14 @@ public class QuestObjective
     /// </summary>
     public string? From { get; set; }
 
-    /// <summary>respond: the word the player says to <see cref="Npc"/>.</summary>
+    /// <summary>respond: the exact phrase the player says to <see cref="Npc"/>. It must be the whole sentence.</summary>
     public string? Say { get; set; }
+
+    /// <summary>
+    /// respond, beside or instead of say: words or short phrases that count when any one of
+    /// them is heard as whole words anywhere in what the player says to <see cref="Npc"/>.
+    /// </summary>
+    public List<string>? Keywords { get; set; }
 
     /// <summary>act: the command the player types in <see cref="Room"/>, such as "rub stone".</summary>
     public string? Verb { get; set; }

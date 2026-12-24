@@ -1,6 +1,6 @@
 ---
 capability: quests
-last-updated: 2026-12-22
+last-updated: 2026-12-23
 ---
 
 # Quests
@@ -370,6 +370,70 @@ the `feat/quest-line` branch. That work added, in summary:
   plain repeat and is not listed.
   (src/Tapestry.Engine/Quests/QuestInteractions.cs,
   src/Tapestry.Scripting/PackLoader.cs,
+  src/Tapestry.Engine/Quests/QuestValidator.cs)
+- Spoken keywords (2026-12-23, branch `feat/quest-keywords`). A `respond`
+  objective and an `offer` each take `keywords`, a list, beside or instead
+  of `say`. `say` is unchanged: an exact phrase that must be the whole
+  sentence, for passwords and commitments. A keyword is heard anywhere in
+  the sentence.
+
+  ```yaml
+  - id: boat
+    type: respond
+    npc: miller
+    keywords: [boat, ferry, last crossing]
+    description: Ask the miller about the boat.
+  ```
+
+  Matching. The sentence and each keyword are cut into words the same way:
+  lower case runs of letters and digits, with everything else only a
+  separator. A keyword is heard when its words appear together, in order,
+  as whole words. So `boat` is heard in "I need a boat.", "BOAT PLEASE!"
+  and "the boat's ready?", and not in "boathouse" or "boats". There is no
+  stemming: list the plural if it should count. A keyword of several words
+  follows the same rule: `last crossing` is heard in "When is the last
+  crossing?" and not in "the crossing was last week".
+
+  One sentence is heard by at most one thing, `say` included. They are
+  asked in this order, and the first that fires, is refused, or has a line
+  to say ends it:
+  1. a current `respond` objective whose `say` is the sentence;
+  2. an offer whose `say` is the sentence;
+  3. a current `respond` objective with a keyword in the sentence;
+  4. an offer with a keyword in the sentence.
+
+  The four steps run twice. The first time only what would move a quest on
+  is asked: an objective not yet done, or done with an `if` that passes
+  again (what it gave was lost), and an offer the player can take. The
+  second time only what would say a line again is asked: an objective
+  already done with no `if`, and an offer that is locked, active, done or
+  closed by a choice. So a finished answer never stands in front of
+  something the player still owes, whatever the step.
+
+  Within a step the longest keyword heard wins. Then, for objectives, one
+  never done comes before one done and lost, then the quest taken first,
+  then the order written in the stage. For offers, quest id order. An
+  objective whose `if` does not pass is not asked at all.
+
+  Nothing else about a spoken trigger changes. Only NPCs in the speaker's
+  room are asked, only objectives in the current stage of an active quest,
+  and `if`, `do`, prereqs, choices and the quest cap apply as they do for
+  `say`. Mobs speaking are ignored.
+
+  Boot checks. A strict pack does not boot when: `keywords` is set on an
+  objective that is not a `respond`; the list is empty; an entry has no
+  words, is not plain printable 7-bit ASCII, or repeats another in the
+  list; an offer has `keywords` and no giver; two objectives in one stage
+  hear the same keyword, or the same `say`, from the same NPC; two offers
+  from one giver share a keyword. `keywords` written as one word and not a
+  list does not parse. Two quests that answer the same NPC on the same
+  keyword, or the same `say`, is a warning, unless they are options of one
+  choice or chapters of one line and so are never held together. A keyword
+  that is some other trigger's exact `say` is allowed, because the exact
+  one is asked first. A `respond` needs `npc` and at least one of
+  `say` and `keywords`. `tapestry.quests.getChoice` still reports only
+  `say`.
+  (src/Tapestry.Engine/Quests/QuestInteractions.cs,
   src/Tapestry.Engine/Quests/QuestValidator.cs)
 
 ---

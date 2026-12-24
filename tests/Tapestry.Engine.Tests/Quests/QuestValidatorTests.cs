@@ -587,4 +587,210 @@ public class QuestValidatorTests
         problems.Should().Contain(p => p.Contains("NPC 'village:nobody'"));
         problems.Should().Contain(p => p.Contains("item 'village:nothing'"));
     }
+
+    private static QuestObjective Heard(string id, params string[] keywords) =>
+        new() { Id = id, Type = "respond", Npc = "village:miller", Keywords = keywords.ToList() };
+
+    [Fact]
+    public void ARespond_MayBeHeardByKeywordsAlone()
+    {
+        Quest("crossing", Heard("boat", "boat", "ferry", "last crossing"));
+
+        var (problems, warnings) = Everything();
+
+        problems.Should().BeEmpty();
+        warnings.Should().BeEmpty();
+    }
+
+    [Fact]
+    public void Keywords_BelongToARespondOnly()
+    {
+        Quest("crossing", new QuestObjective { Id = "walk", Type = "visit", Target = "village:mill", Keywords = ["boat"] });
+
+        Problems().Should().ContainSingle().Which.Should().Contain("'walk'").And.Contain("keywords").And.Contain("respond");
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("   ")]
+    [InlineData("?!")]
+    public void AKeyword_NeedsAWordInIt(string keyword)
+    {
+        Quest("crossing", Heard("boat", "boat", keyword));
+
+        Problems().Should().ContainSingle().Which.Should().Contain("'boat'").And.Contain("no words");
+    }
+
+    [Fact]
+    public void AKeywordsList_NeedsAnEntry()
+    {
+        var quest = Quest("crossing", Heard("boat"));
+        quest.Stages[0].Objectives[0].Say = "boat";
+
+        Problems().Should().ContainSingle().Which.Should().Contain("'boat'").And.Contain("empty");
+    }
+
+    [Fact]
+    public void AKeyword_MustBePlainAscii()
+    {
+        Quest("crossing", Heard("boat", "caf\u00e9"));
+
+        Problems().Should().ContainSingle().Which.Should().Contain("7-bit ASCII");
+    }
+
+    [Fact]
+    public void AKeywordWrittenTwice_IsAProblem()
+    {
+        Quest("crossing", Heard("boat", "Last Crossing", "ferry", "last  crossing!"));
+
+        Problems().Should().ContainSingle().Which.Should().Contain("'last crossing'").And.Contain("twice");
+    }
+
+    [Fact]
+    public void TwoAnswers_InOneStage_ForOneNpc_MayNotShareAKeyword()
+    {
+        Quest("crossing", Heard("boat", "boat", "ferry"), Heard("price", "fare", "Ferry"));
+
+        Problems().Should().ContainSingle().Which.Should().Contain("'boat'").And.Contain("'price'").And.Contain("'ferry'");
+    }
+
+    [Fact]
+    public void AKeyword_MayBeAnotherAnswersExactWord_BecauseTheExactOneIsAskedFirst()
+    {
+        Quest("crossing",
+            Heard("boat", "boat"),
+            new QuestObjective { Id = "pass", Type = "respond", Npc = "village:miller", Say = "Boat." });
+
+        var (problems, warnings) = Everything();
+
+        problems.Should().BeEmpty();
+        warnings.Should().BeEmpty();
+    }
+
+    [Fact]
+    public void TwoAnswers_ForDifferentNpcs_MayShareAKeyword()
+    {
+        var other = Heard("price", "boat");
+        other.Npc = "village:garrick";
+        Quest("crossing", Heard("boat", "boat"), other);
+
+        var (problems, warnings) = Everything();
+
+        problems.Should().BeEmpty();
+        warnings.Should().BeEmpty();
+    }
+
+    [Fact]
+    public void TwoQuests_AnsweringOneNpcOnOneKeyword_IsAWarning()
+    {
+        Quest("crossing", Heard("boat", "boat"));
+        Quest("toll", Heard("fare", "boat", "fare"));
+
+        var (problems, warnings) = Everything();
+
+        problems.Should().BeEmpty("only one of them advances on a sentence, and the order is fixed");
+        warnings.Should().ContainSingle().Which.Should().Contain("village:crossing").And.Contain("village:toll").And.Contain("'boat'");
+    }
+
+    [Fact]
+    public void TwoAnswers_InOneStage_ForOneNpc_MayNotShareAnExactWord()
+    {
+        Quest("crossing",
+            new QuestObjective { Id = "pass", Type = "respond", Npc = "village:miller", Say = "Boat." },
+            new QuestObjective { Id = "again", Type = "respond", Npc = "village:miller", Say = "boat" });
+
+        Problems().Should().ContainSingle().Which.Should().Contain("'pass'").And.Contain("'again'").And.Contain("'boat'");
+    }
+
+    [Fact]
+    public void TwoQuests_AnsweringOneNpcOnOneExactWord_IsAWarning()
+    {
+        Quest("crossing", new QuestObjective { Id = "pass", Type = "respond", Npc = "village:miller", Say = "boat" });
+        Quest("toll", new QuestObjective { Id = "fare", Type = "respond", Npc = "village:miller", Say = "boat" });
+
+        var (problems, warnings) = Everything();
+
+        problems.Should().BeEmpty();
+        warnings.Should().ContainSingle().Which.Should().Contain("village:crossing").And.Contain("village:toll").And.Contain("'boat'");
+    }
+
+    [Fact]
+    public void TwoOptionsOfOneChoice_MayShareAKeyword_BecauseOnlyOneIsEverTaken()
+    {
+        _bench.Choices.Register(new QuestChoice { Id = "village:trade" });
+        Quest("fighter", Heard("ready", "ready")).Choice = "village:trade";
+        Quest("hunter", Heard("ready", "ready")).Choice = "village:trade";
+
+        var (problems, warnings) = Everything();
+
+        problems.Should().BeEmpty();
+        warnings.Should().BeEmpty();
+    }
+
+    [Fact]
+    public void AKeyword_MayNotHoldAControlCharacter()
+    {
+        Quest("crossing", Heard("boat", "last\tcrossing"));
+
+        Problems().Should().ContainSingle().Which.Should().Contain("7-bit ASCII");
+    }
+
+    [Fact]
+    public void AnOfferByKeywords_NeedsAGiver_AndIsAWayToStart()
+    {
+        Quest("lost").Offer = new QuestOffer { Keywords = ["work"] };
+        var quest = Quest("wheel");
+        quest.Giver = "village:garrick";
+        quest.Offer = new QuestOffer { Keywords = ["work", "any job"] };
+
+        Problems().Should().ContainSingle().Which.Should().Contain("village:lost").And.Contain("giver");
+    }
+
+    [Theory]
+    [InlineData("?!", "no words")]
+    [InlineData("caf\u00e9", "7-bit ASCII")]
+    public void AnOfferKeyword_IsCheckedLikeAnyOther(string keyword, string complaint)
+    {
+        var quest = Quest("wheel");
+        quest.Giver = "village:garrick";
+        quest.Offer = new QuestOffer { Keywords = ["work", keyword] };
+
+        Problems().Should().ContainSingle().Which.Should().Contain("offer.keywords").And.Contain(complaint);
+    }
+
+    [Fact]
+    public void TwoOffers_OnTheSameGiverAndKeyword_IsAProblem()
+    {
+        foreach (var id in new[] { "wheel", "grain" })
+        {
+            var quest = Quest(id);
+            quest.Giver = "village:garrick";
+            quest.Offer = new QuestOffer { Keywords = id == "wheel" ? ["Work", "job"] : ["errand", "work."] };
+        }
+
+        Problems().Should().ContainSingle().Which.Should().Contain("village:wheel").And.Contain("village:grain").And.Contain("'work'");
+    }
+
+    [Fact]
+    public void AnOfferKeyword_MayBeAnotherOffersExactWord_BecauseTheExactOneIsAskedFirst()
+    {
+        var wheel = Quest("wheel");
+        wheel.Giver = "village:garrick";
+        wheel.Offer = new QuestOffer { Say = "work" };
+        var grain = Quest("grain");
+        grain.Giver = "village:garrick";
+        grain.Offer = new QuestOffer { Keywords = ["work"] };
+
+        Problems().Should().BeEmpty();
+    }
+
+    [Fact]
+    public void OneOffer_MaySayItsWordAndListItToo()
+    {
+        var wheel = Quest("wheel");
+        wheel.Giver = "village:garrick";
+        wheel.Offer = new QuestOffer { Say = "work", Keywords = ["work", "job"] };
+
+        Problems().Should().BeEmpty();
+    }
 }

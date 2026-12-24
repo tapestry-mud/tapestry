@@ -56,6 +56,77 @@ public class QuestInteractions
     }
 
     /// <summary>
+    /// What was said, cut into words: lower case runs of letters and digits. Everything else
+    /// only separates them, so "boat's" is "boat" and "s", and "boathouse" is one word.
+    /// </summary>
+    public static string[] SpokenWords(string? text)
+    {
+        if (string.IsNullOrWhiteSpace(text))
+        {
+            return [];
+        }
+
+        var words = new List<string>();
+        var start = -1;
+        for (var i = 0; i <= text.Length; i++)
+        {
+            var inWord = i < text.Length && char.IsLetterOrDigit(text[i]);
+            if (inWord && start < 0)
+            {
+                start = i;
+            }
+            else if (!inWord && start >= 0)
+            {
+                words.Add(text[start..i].ToLowerInvariant());
+                start = -1;
+            }
+        }
+        return words.ToArray();
+    }
+
+    /// <summary>A keyword as it is compared: its words, single spaced. Empty when it has none.</summary>
+    public static string KeywordPhrase(string? keyword) => string.Join(' ', SpokenWords(keyword));
+
+    /// <summary>Each different keyword in a list, as it is compared. Entries with no words are left out.</summary>
+    public static IReadOnlyList<string> KeywordPhrases(IEnumerable<string>? keywords) =>
+        (keywords ?? []).Select(KeywordPhrase).Where(phrase => phrase.Length > 0).Distinct(StringComparer.Ordinal).ToList();
+
+    /// <summary>
+    /// How many words the longest keyword heard in the sentence has, or 0 when none is heard.
+    /// A keyword is heard when its words appear together, in order, as whole words.
+    /// </summary>
+    public static int Heard(IReadOnlyList<string> spoken, IEnumerable<string>? keywords)
+    {
+        var longest = 0;
+        foreach (var keyword in keywords ?? [])
+        {
+            var phrase = SpokenWords(keyword);
+            if (phrase.Length > longest && Holds(spoken, phrase))
+            {
+                longest = phrase.Length;
+            }
+        }
+        return longest;
+    }
+
+    private static bool Holds(IReadOnlyList<string> spoken, string[] phrase)
+    {
+        for (var at = 0; at + phrase.Length <= spoken.Count; at++)
+        {
+            var same = true;
+            for (var i = 0; i < phrase.Length && same; i++)
+            {
+                same = spoken[at + i] == phrase[i];
+            }
+            if (same)
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /// <summary>
     /// Everything this quest lets a player do in a place: its act objectives, and an offer
     /// made by a verb or by a watched command. A badly formed one is skipped here and
     /// reported by the boot check.
@@ -218,40 +289,89 @@ public class QuestInteractions
     /// <summary>Said when an offer cannot land because the player holds too many quests.</summary>
     public const string LogFull = "Your quest log is full. QUESTS ABANDON one first.";
 
+    /// <summary>
+    /// One sentence is heard by at most one thing. Whatever would move a quest on is asked
+    /// before whatever would only say a line again. Within each, an exact phrase (say) is
+    /// asked before any keyword, and an answer to an NPC the player is already working with
+    /// before a new offer. Only NPCs in the room are asked, and only the player's current
+    /// objectives.
+    /// </summary>
     public bool HandleSay(Entity player, string text)
     {
-        var word = Normalize(text);
         var room = player.LocationRoomId != null ? _world.GetRoom(player.LocationRoomId) : null;
-        if (word.Length == 0 || room == null)
+        var phrase = Normalize(text);
+        var spoken = SpokenWords(text);
+        if (room == null || (phrase.Length == 0 && spoken.Length == 0))
         {
             return false;
         }
 
-        // An answer to an NPC the player is already working with comes before any new offer.
-        var answered = false;
-        foreach (var (quest, objective) in CurrentObjectives(player, "respond"))
-        {
-            if (Normalize(objective.Say) != word || !IsPresent(room, objective.Npc))
-            {
-                continue;
-            }
-            answered |= Fire(player, quest, objective);
-        }
-        if (answered)
-        {
-            return true;
-        }
+        var answers = CurrentObjectives(player, "respond").Where(a => IsPresent(room, a.Objective.Npc)).ToList();
+        var offers = _registry.All().Where(q => q.Offer != null && IsPresent(room, q.Giver))
+            .OrderBy(q => q.Id, StringComparer.Ordinal).ToList();
 
-        var handled = false;
-        foreach (var quest in _registry.All().Where(q => q.Offer?.Say != null).ToList())
+        foreach (var advancing in new[] { true, false })
         {
-            if (Normalize(quest.Offer!.Say) != word || !IsPresent(room, quest.Giver))
+            if (AnswerOne(player, answers, advancing, objective => IsPhrase(objective.Say, phrase) ? 1 : 0)
+                || OfferOne(player, offers, advancing, offer => IsPhrase(offer.Say, phrase) ? 1 : 0)
+                || AnswerOne(player, answers, advancing, objective => Heard(spoken, objective.Keywords))
+                || OfferOne(player, offers, advancing, offer => Heard(spoken, offer.Keywords)))
             {
-                continue;
+                return true;
             }
-            handled |= AnswerOffer(player, quest);
         }
-        return handled;
+        return false;
+    }
+
+    private static bool IsPhrase(string? declared, string phrase) =>
+        phrase.Length > 0 && !string.IsNullOrWhiteSpace(declared) && Normalize(declared) == phrase;
+
+    // Among the answers that hear the sentence: the longest match, then one never given before
+    // one given and lost, then the quest taken first and the order written in its stage.
+    // An answer already given and still held is not advancing: it only says its line again.
+    private bool AnswerOne(Entity player, List<(QuestDefinition Quest, QuestObjective Objective)> answers, bool advancing, Func<QuestObjective, int> weigh)
+    {
+        var heard = answers
+            .Select(answer => (Answer: answer, Weight: weigh(answer.Objective)))
+            .Where(candidate => candidate.Weight > 0)
+            .Select(candidate => (candidate.Answer, candidate.Weight,
+                Ready: _quests.ReadyToTrigger(player, candidate.Answer.Quest.Id, candidate.Answer.Objective.Id)))
+            .Where(candidate => advancing
+                ? candidate.Ready is TriggerReadiness.Ready or TriggerReadiness.ReadyToRecover
+                : candidate.Ready == TriggerReadiness.ReadyAgain)
+            .OrderByDescending(candidate => candidate.Weight)
+            .ThenBy(candidate => candidate.Ready == TriggerReadiness.Ready ? 0 : 1)
+            .ToList();
+
+        foreach (var (answer, _, _) in heard)
+        {
+            if (Fire(player, answer.Quest, answer.Objective))
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    // Among the offers that hear the sentence: the longest match, then by quest id. An offer
+    // that is not open is not advancing: it only has a line to say.
+    private bool OfferOne(Entity player, List<QuestDefinition> offers, bool advancing, Func<QuestOffer, int> weigh)
+    {
+        var heard = offers
+            .Select(quest => (Quest: quest, Weight: weigh(quest.Offer!)))
+            .Where(candidate => candidate.Weight > 0
+                && (_quests.GetStatus(player, candidate.Quest.Id) == QuestStatus.Open) == advancing)
+            .OrderByDescending(candidate => candidate.Weight)
+            .ToList();
+
+        foreach (var (quest, _) in heard)
+        {
+            if (AnswerOffer(player, quest))
+            {
+                return true;
+            }
+        }
+        return false;
     }
 
     public void HandleEnter(Entity player, string roomId)

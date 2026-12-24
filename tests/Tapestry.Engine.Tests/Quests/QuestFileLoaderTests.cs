@@ -257,4 +257,49 @@ public class QuestFileLoaderTests
         objective.Target.Should().Be("village:pelt");
         objective.From.Should().Be("village:wolf");
     }
+
+    [Fact]
+    public void Keywords_LoadOnAnOfferAndOnARespond()
+    {
+        Load("""
+            id: crossing
+            name: Crossing
+            giver: miller
+            offer:
+              keywords: [river, far bank]
+            stages:
+              - id: only
+                objectives:
+                  - id: boat
+                    type: respond
+                    npc: miller
+                    keywords: [boat, ferry, last crossing]
+                    description: Ask the miller about the boat.
+            """);
+
+        _problems.All.Should().BeEmpty();
+        var quest = _quests.Get("village:crossing")!;
+        quest.Offer!.Keywords.Should().Equal("river", "far bank");
+        quest.Stages[0].Objectives[0].Keywords.Should().Equal("boat", "ferry", "last crossing");
+        quest.Stages[0].Objectives[0].Say.Should().BeNull();
+    }
+
+    [Fact]
+    public void Keywords_WrittenAsOneWordAndNotAList_DoNotParse()
+    {
+        Load("""
+            id: crossing
+            name: Crossing
+            stages:
+              - id: only
+                objectives:
+                  - id: boat
+                    type: respond
+                    npc: miller
+                    keywords: boat
+            """);
+
+        _problems.All.Should().ContainSingle().Which.Message.Should().Contain("does not parse");
+        _quests.Get("village:crossing").Should().BeNull();
+    }
 }
