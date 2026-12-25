@@ -662,4 +662,118 @@ public class AbilityResolutionPhaseTests
         // Ability SHOULD have fired at Baseline
         Assert.Contains(_events, e => e.Type == "ability.used" || e.Type == "ability.missed");
     }
+
+    private void RegisterIdentify()
+    {
+        _abilityRegistry.Register(new AbilityDefinition
+        {
+            Id = "identify",
+            Name = "Identify",
+            Type = AbilityType.Active,
+            Category = AbilityCategory.Spell,
+            ResourceCost = 10,
+            PulseDelay = 0,
+            MaxChance = 100,
+            Variance = 0
+        });
+    }
+
+    [Fact]
+    public void Execute_AbilityAimedAtAnItem_ReachesItAndDoesNotReportItDead()
+    {
+        Setup();
+        RegisterIdentify();
+        var player = CreatePlayer("TestPlayer", 100, 50);
+        var sword = new Entity(EntityTypes.Item, "a sword");
+        player.AddToContents(sword);
+        _world.TrackEntity(sword);
+        _proficiencyManager.Learn(player.Id, "identify", 95);
+        QueueAbility(player, "identify", sword.Id);
+
+        _phase.Execute(MakeContext(1));
+
+        Assert.Contains(_events, e => e.Type == "ability.used" && e.TargetEntityId == sword.Id);
+        Assert.DoesNotContain(_events, e => e.Type == "entity.vital.depleted");
+    }
+
+    [Fact]
+    public void Execute_AbilityThatLeavesACreatureAtZero_StillReportsItDead()
+    {
+        Setup();
+        RegisterIdentify();
+        var player = CreatePlayer("TestPlayer", 100, 50);
+        var mob = CreateMob("Goblin", 50);
+        mob.Stats.SetVital(VitalKind.Hp, 0);
+        _proficiencyManager.Learn(player.Id, "identify", 95);
+        QueueAbility(player, "identify", mob.Id);
+
+        _phase.Execute(MakeContext(1));
+
+        Assert.Contains(_events, e => e.Type == "entity.vital.depleted" && e.SourceEntityId == mob.Id);
+    }
+
+    private void RegisterSpell(string id, bool? hostile, bool withEffect, string? metadataKey)
+    {
+        _abilityRegistry.Register(new AbilityDefinition
+        {
+            Id = id,
+            Name = id,
+            Type = AbilityType.Active,
+            Category = AbilityCategory.Spell,
+            ResourceCost = 10,
+            MaxChance = 100,
+            Variance = 0,
+            Hostile = hostile,
+            Effect = withEffect ? new AbilityEffectDefinition { EffectId = id + "_effect", DurationPulses = 5 } : null,
+            Metadata = metadataKey == null
+                ? new Dictionary<string, object?>()
+                : new Dictionary<string, object?> { [metadataKey] = "1d4" }
+        });
+    }
+
+    private bool Fizzled(string abilityId)
+    {
+        return _events.Any(e => e.Type == "ability.fizzled" && (string?)e.Data["abilityId"] == abilityId);
+    }
+
+    private bool Used(string abilityId)
+    {
+        return _events.Any(e => e.Type == "ability.used" && (string?)e.Data["abilityId"] == abilityId);
+    }
+
+    [Fact]
+    public void Execute_SpellDeclaredHostile_NeedsAFight_EvenWithAnEffectBlock()
+    {
+        // A curse: no damage dice and an effect block, so the old guess called it
+        // friendly. Its author says it is an attack.
+        Setup();
+        RegisterSpell("curse", hostile: true, withEffect: true, metadataKey: null);
+        var player = CreatePlayer("TestPlayer", 100, 50);
+        var mob = CreateMob("Orc", 50);
+        _proficiencyManager.Learn(player.Id, "curse", 95);
+
+        QueueAbility(player, "curse", mob.Id);
+        _phase.Execute(MakeContext(1));
+
+        Assert.True(Fizzled("curse"));
+        Assert.False(Used("curse"));
+    }
+
+    [Fact]
+    public void Execute_SpellDeclaredNotHostile_NeedsNoFight_EvenWithDamageDice()
+    {
+        // A spell that reads a creature's wounds: damage_dice in its data for display,
+        // so the old guess called it an attack. Its author says it is not.
+        Setup();
+        RegisterSpell("assess", hostile: false, withEffect: false, metadataKey: "damage_dice");
+        var player = CreatePlayer("TestPlayer", 100, 50);
+        var mob = CreateMob("Orc", 50);
+        _proficiencyManager.Learn(player.Id, "assess", 95);
+
+        QueueAbility(player, "assess", mob.Id);
+        _phase.Execute(MakeContext(1));
+
+        Assert.True(Used("assess"));
+        Assert.False(Fizzled("assess"));
+    }
 }

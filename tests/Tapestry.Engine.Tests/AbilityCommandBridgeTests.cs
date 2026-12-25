@@ -86,15 +86,16 @@ public class AbilityCommandBridgeTests
     public void WireAll_RegistersAbilityCommandWithMobRole()
     {
         var (bridge, commands, abilities, _, _) = Build();
-        var abilityId = "test:fireball";
+        // A skill: a spell gets no command of its own (it is cast).
+        var abilityId = "test:headbutt";
         abilities.Register(new AbilityDefinition
         {
-            Id = abilityId, Name = "Fireball", Type = AbilityType.Active, Category = AbilityCategory.Spell, PackName = "test"
+            Id = abilityId, Name = "Headbutt", Type = AbilityType.Active, Category = AbilityCategory.Skill, PackName = "test"
         });
 
         bridge.WireAll();
 
-        var reg = commands.Resolve("fireball", "mob");
+        var reg = commands.Resolve("headbutt", "mob");
         Assert.NotNull(reg);
         Assert.Contains("mob", reg!.Roles);
     }

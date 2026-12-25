@@ -152,4 +152,34 @@ public class AbilitiesModuleTests
         var noMatchJson = EsmTest.Eval(rt, "JSON.stringify(tapestry.abilities.search('zzznomatch'))")?.ToString() ?? "";
         Assert.Equal("[]", noMatchJson);
     }
+
+    [Fact]
+    public void Register_ReadsHostile_AndLeavesItUnsetWhenThePackSaysNothing()
+    {
+        var (rt, reg, policy) = BuildRuntime();
+        EsmTest.Load(rt, "test-pack", @"
+            tapestry.abilities.register({ id: 'identify', name: 'Identify', type: 'active', category: 'spell', hostile: false, handler: function(){} });
+            tapestry.abilities.register({ id: 'curse', name: 'Curse', type: 'active', category: 'spell', hostile: true, handler: function(){} });
+            tapestry.abilities.register({ id: 'kick', name: 'Kick', type: 'active', category: 'skill', handler: function(){} });
+        ");
+        policy.Resolve();
+
+        Assert.False(reg.Get("identify")!.Hostile);
+        Assert.True(reg.Get("curse")!.Hostile);
+        Assert.Null(reg.Get("kick")!.Hostile);
+    }
+
+    [Fact]
+    public void GetDefinition_TellsScriptsWhetherAnAbilityIsHostile()
+    {
+        var (rt, _, policy) = BuildRuntime();
+        EsmTest.Load(rt, "test-pack", @"
+            tapestry.abilities.register({ id: 'identify', name: 'Identify', type: 'active', category: 'spell', hostile: false, handler: function(){} });
+            tapestry.abilities.register({ id: 'kick', name: 'Kick', type: 'active', category: 'skill', handler: function(){} });
+        ");
+        policy.Resolve();
+
+        Assert.Equal("false,true", EsmTest.Eval(rt,
+            "tapestry.abilities.getDefinition('identify').hostile + ',' + tapestry.abilities.getDefinition('kick').hostile")?.ToString());
+    }
 }

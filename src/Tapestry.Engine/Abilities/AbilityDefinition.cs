@@ -30,6 +30,38 @@ public class AbilityDefinition
     public double GainStatScale { get; init; } = 0.0;
     public string? RequiresSlot { get; init; }
     public string? RequiresSlotTag { get; init; }
+
+    /// <summary>
+    /// What the pack said: using this on someone else is an attack (true) or is not
+    /// (false). Null when the pack said nothing. Read <see cref="IsHostile"/>.
+    /// </summary>
+    public bool? Hostile { get; init; }
+
+    /// <summary>
+    /// Is using this on someone else an attack? The one answer every caller reads: the
+    /// typed command and CAST (start a fight or not) and resolution (needs a fight and
+    /// a target that can be fought). The pack's word wins. A pack that said nothing
+    /// gets the guess the engine made before the field existed, so abilities authored
+    /// then behave as they did: a skill is an attack, and a spell is one only if it
+    /// has damage_dice and neither an effect block nor heal_dice.
+    /// </summary>
+    public bool IsHostile
+    {
+        get
+        {
+            if (Hostile.HasValue)
+            {
+                return Hostile.Value;
+            }
+            if (Category == AbilityCategory.Skill)
+            {
+                return true;
+            }
+            return Effect == null
+                && !Metadata.ContainsKey("heal_dice")
+                && Metadata.ContainsKey("damage_dice");
+        }
+    }
 }
 
 public class AbilityEffectDefinition

@@ -32,7 +32,7 @@ known constraints, and change history.
 | Items and Containers | [items-and-containers.md](items-and-containers.md) | 2026-07-03 |
 | Equipment and Modifiers | [equipment-and-modifiers.md](equipment-and-modifiers.md) | 2026-06-12 |
 | Quests | [quests.md](quests.md) | 2026-12-23 |
-| Abilities | [abilities.md](abilities.md) | 2026-07-04 |
+| Abilities | [abilities.md](abilities.md) | 2026-12-24 |
 | Effects and Modifiers | [effects-and-modifiers.md](effects-and-modifiers.md) | 2026-06-12 |
 | Character Progression | [character-progression.md](character-progression.md) | 2026-06-12 |
 | Alignment | [alignment.md](alignment.md) | 2026-06-12 |

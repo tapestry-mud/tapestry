@@ -212,6 +212,15 @@ public class AbilitiesModule : IJintApiModule
                     initiateOnly = (bool)initiateOnlyVal.ToObject()!;
                 }
 
+                // hostile: true | false. Left out, it stays null and the definition
+                // falls back to the guess (see AbilityDefinition.IsHostile).
+                var hostileVal = obj.Get("hostile");
+                bool? hostile = null;
+                if (hostileVal.Type == Types.Boolean)
+                {
+                    hostile = (bool)hostileVal.ToObject()!;
+                }
+
                 var maxChanceVal = obj.Get("max_chance");
                 var maxChance = 100;
                 if (maxChanceVal.Type == Types.Number)
@@ -363,6 +372,7 @@ public class AbilitiesModule : IJintApiModule
                     ResourceCost = resourceCost,
                     PulseDelay = pulseDelay,
                     InitiateOnly = initiateOnly,
+                    Hostile = hostile,
                     MaxChance = maxChance,
                     ProficiencyGainChance = proficiencyGainChance,
                     FailureProficiencyGainMultiplier = failureGainMultiplier,
@@ -496,6 +506,7 @@ public class AbilitiesModule : IJintApiModule
                     resource_cost = def.ResourceCost,
                     pulse_delay = def.PulseDelay,
                     initiate_only = def.InitiateOnly,
+                    hostile = def.IsHostile,
                     max_chance = def.MaxChance,
                     has_effect = def.Effect != null,
                     can_target = def.CanTarget.ToArray()

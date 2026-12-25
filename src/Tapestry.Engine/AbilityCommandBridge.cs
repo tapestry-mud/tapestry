@@ -7,7 +7,10 @@ namespace Tapestry.Engine;
 
 
 /// <summary>
-/// Wires every active ability as a directly typeable command after packs finish loading.
+/// Wires every active skill as a directly typeable command after packs finish loading.
+/// A spell gets none (it is cast through the pack's CAST command) unless its author
+/// names one with command_name. Typing a command starts a fight only when the
+/// ability is hostile (AbilityDefinition.IsHostile).
 /// Commands are registered once; visibility is dynamic via the VisibleTo predicate,
 /// which re-checks proficiency on each call. Handlers also re-check proficiency so
 /// hidden-but-resolvable commands reject with a friendly message.
@@ -58,6 +61,11 @@ public class AbilityCommandBridge
         foreach (var ability in _abilities.GetAll())
         {
             if (ability.Type != AbilityType.Active) { continue; }
+            // A spell is cast (the pack's CAST command), so it gets no word of its
+            // own and the command list stays the size of what a player can DO, not
+            // the size of the spellbook. An author who wants a bare word for one
+            // spell says so with command_name.
+            if (ability.Category == AbilityCategory.Spell && ability.CommandName == null) { continue; }
             RegisterAbilityCommand(ability);
         }
     }
@@ -114,7 +122,11 @@ public class AbilityCommandBridge
         var targetEntity = _world.GetEntity(targetId.Value);
         if (targetEntity == null) { return; }
 
-        if (targetEntity.Id != entity.Id && !_combat.IsInCombat(entity.Id))
+        // Only an attack starts a fight. An ability its pack calls not hostile is used
+        // on the target and leaves the peace alone.
+        var definition = _abilities.Get(abilityId);
+        var hostile = definition == null || definition.IsHostile;
+        if (hostile && targetEntity.Id != entity.Id && !_combat.IsInCombat(entity.Id))
         {
             if (actorCtx.Source == "player" && _combat.HasFleeCooldown(entity.Id, _gameLoop.TickCount))
             {

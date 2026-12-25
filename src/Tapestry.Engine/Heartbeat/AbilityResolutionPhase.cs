@@ -181,8 +181,8 @@ public class AbilityResolutionPhase : IPulseHandler
             return ValidationResult.Initiate_Only;
         }
 
-        // 3. Target validation (for offensive abilities)
-        if (IsOffensiveCombatAbility(definition))
+        // 3. Target validation (for hostile abilities)
+        if (definition.IsHostile)
         {
             var target = ResolveTarget(entity, queued, context);
             if (target == null || !Combat.EncounterRules.For(target).TargetableByAbilities)
@@ -190,7 +190,7 @@ public class AbilityResolutionPhase : IPulseHandler
                 return ValidationResult.Invalid_Target;
             }
 
-            // Offensive abilities require combat
+            // Hostile abilities require combat
             if (!context.CombatManager.IsInCombat(entity.Id))
             {
                 return ValidationResult.Not_In_Combat;
@@ -329,8 +329,14 @@ public class AbilityResolutionPhase : IPulseHandler
         // Roll proficiency gain on hit too
         context.ProficiencyManager.RollProficiencyGain(entity.Id, definition.Id, context.Random);
 
-        // Death check — after handler has sent its output messages
-        if (target != null && target.Stats.Hp <= 0)
+        // Death check - after handler has sent its output messages. A thing cannot die:
+        // an ability aimed at an item (identify) finds it at zero hit points because an
+        // item has none, and that is not a death. Items and containers are named, and
+        // not "only players and NPCs", because a mob's type is free text in its YAML.
+        if (target != null
+            && target.Type != EntityTypes.Item
+            && target.Type != EntityTypes.Container
+            && target.Stats.Hp <= 0)
         {
             context.EventBus.Publish(new GameEvent
             {
@@ -373,12 +379,12 @@ public class AbilityResolutionPhase : IPulseHandler
             }
         }
 
-        // For offensive abilities, retarget to primary combat target
+        // For hostile abilities, retarget to primary combat target
         var abilityId = queued.GetValueOrDefault("abilityId") as string;
         if (abilityId != null)
         {
             var def = context.AbilityRegistry.Get(abilityId);
-            if (def != null && IsOffensiveCombatAbility(def))
+            if (def != null && def.IsHostile)
             {
                 var primaryTargetId = context.CombatManager.GetPrimaryTarget(entity.Id);
                 if (primaryTargetId.HasValue)
@@ -390,34 +396,6 @@ public class AbilityResolutionPhase : IPulseHandler
 
         // For self-targeted abilities (heals, buffs), target is self
         return entity;
-    }
-
-    private static bool IsOffensiveCombatAbility(AbilityDefinition definition)
-    {
-        // Skills are offensive by default
-        if (definition.Category == AbilityCategory.Skill)
-        {
-            return true;
-        }
-
-        // Spells: offensive if no effect block AND has damage_dice in metadata
-        if (definition.Category == AbilityCategory.Spell)
-        {
-            if (definition.Effect != null)
-            {
-                return false;
-            }
-            if (definition.Metadata.ContainsKey("heal_dice"))
-            {
-                return false;
-            }
-            if (definition.Metadata.ContainsKey("damage_dice"))
-            {
-                return true;
-            }
-        }
-
-        return false;
     }
 
     private static bool IsHealingAbility(AbilityDefinition definition)

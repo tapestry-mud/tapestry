@@ -1,6 +1,6 @@
 ---
 capability: abilities
-last-updated: 2026-07-04
+last-updated: 2026-12-24
 ---
 
 # Abilities
@@ -64,6 +64,16 @@ levelling (character-progression.md), the effect lifecycle after
   isolation and seal rules.
   (src/Tapestry.Scripting/Modules/AbilitiesModule.cs; commit 8cc5489)
 
+- `register` reads an optional `hostile: true | false`: is using this on
+  someone else an attack? `AbilityDefinition.IsHostile` is the one answer every
+  caller reads (the typed command, the pack's CAST, and resolution). The pack's
+  word wins. When the pack says nothing, a skill is hostile, and a spell is
+  hostile only if it carries `damage_dice` in metadata and has neither an
+  `Effect` block nor `heal_dice`, which is the guess the engine made before the
+  field existed.
+  (src/Tapestry.Scripting/Modules/AbilitiesModule.cs:217;
+  src/Tapestry.Engine/Abilities/AbilityDefinition.cs:38-64)
+
 - `abilities.learn(entityId, abilityId, options?)` sets initial proficiency
   (default 1, clamped to [1, 100]) and initializes the cap to 25 if not
   already set. (AbilitiesModule.cs; ProficiencyManager.cs:26)
@@ -75,7 +85,8 @@ levelling (character-progression.md), the effect lifecycle after
 
 - `abilities.getDefinition(abilityId)` returns a lightweight projection:
   `{id, name, short_name, command_name, type, category, resource_cost,
-  pulse_delay, initiate_only, max_chance, has_effect, can_target}`.
+  pulse_delay, initiate_only, hostile, max_chance, has_effect, can_target}`.
+  `hostile` is the resolved answer (`IsHostile`), never null.
 
 - `abilities.queue(entityId, abilityId, targetIdStr)` appends a queued-action
   entry directly onto the entity's `QueuedActions` property. Scripts can use
@@ -92,31 +103,36 @@ levelling (character-progression.md), the effect lifecycle after
 ### AbilityCommandBridge
 
 - `AbilityCommandBridge.WireAll()` is called post-seal. It iterates all
-  Active abilities and registers each as a typeable command at priority 0.
-  (src/Tapestry.Engine/AbilityCommandBridge.cs:48)
+  Active abilities and registers each skill as a typeable command at priority
+  0. A spell gets no command of its own: it is cast through the pack's CAST
+  command, so the command list does not grow with the spellbook. A spell whose
+  author sets `command_name` is the exception and gets that command.
+  (src/Tapestry.Engine/AbilityCommandBridge.cs:51-71)
 
 - The command keyword is `ability.CommandName ?? shortId`, where `shortId` is
   the segment after the last `:` in the ability ID. The full ID is registered
-  as an alias. (AbilityCommandBridge.cs:73)
+  as an alias. (AbilityCommandBridge.cs:82)
 
 - Visibility is dynamic: the `VisibleTo` predicate re-evaluates proficiency on
   every help/command-list call. A player without proficiency > 0 will not see
   the command; the handler also re-checks and rejects with a message.
-  (AbilityCommandBridge.cs:78)
+  (AbilityCommandBridge.cs:85)
 
 - Pack scripts may shadow auto-generated commands by registering a command at
   priority > 0 with the same keyword (e.g., core `rescue` at priority 1).
-  (AbilityCommandBridge.cs:50)
+  (AbilityCommandBridge.cs:53)
 
 - Target resolution order: explicit name arg from raw input > combat primary
   target > self (only if `can_target` includes "self"). A player argument of
   "self" or "me" always resolves to self. Indexed targeting (`N.name`) is
-  supported. (AbilityCommandBridge.cs:147)
+  supported. (AbilityCommandBridge.cs:156)
 
-- If the resolved target is not self and the attacker is not already in combat,
-  `CombatManager.Engage` is called. A flee-cooldown check runs before engage;
-  players see "You're too winded from fleeing to attack right now."
-  (AbilityCommandBridge.cs:119)
+- If the ability is hostile, the resolved target is not self and the attacker
+  is not already in combat, `CombatManager.Engage` is called. A flee-cooldown
+  check runs before engage; players see "You're too winded from fleeing to
+  attack right now." An ability that is not hostile is queued at its target
+  and starts no fight.
+  (AbilityCommandBridge.cs:124-145)
 
 ### Proficiency System
 
@@ -198,9 +214,9 @@ levelling (character-progression.md), the effect lifecycle after
      slot; if `RequiresSlotTag` also set, item must carry that tag ->
      `Equipment_Required`. (AbilityResolutionPhase.cs:157)
   5. `InitiateOnly` -- fizzles if entity is already in combat ->
-     `Initiate_Only`. (AbilityResolutionPhase.cs:171)
-  6. Target + combat presence for offensive abilities -- `Invalid_Target` or
-     `Not_In_Combat`. (AbilityResolutionPhase.cs:177)
+     `Initiate_Only`. (AbilityResolutionPhase.cs:179)
+  6. Target + combat presence for hostile abilities -- `Invalid_Target` or
+     `Not_In_Combat`. (AbilityResolutionPhase.cs:185)
   7. Effect gate -- if the ability has an `Effect` block and that effect ID is
      already active on the caster -> `Effect_Present`.
      (AbilityResolutionPhase.cs:194)
@@ -211,11 +227,12 @@ levelling (character-progression.md), the effect lifecycle after
      `Insufficient_Resources`. (AbilityResolutionPhase.cs:214)
 
 - On any validation failure, `ability.fizzled` is published with `reason` =
-  snake_case enum name. (AbilityResolutionPhase.cs:470)
+  snake_case enum name. (AbilityResolutionPhase.cs:449)
 
-- Offense classification: all Skills are offensive; a Spell is offensive if it
-  has no `Effect` block AND carries `damage_dice` in metadata. A Spell with
-  `heal_dice` is never offensive. (AbilityResolutionPhase.cs:386)
+- Resolution has no classifier of its own. Target validity, the needs-a-fight
+  rule and the retarget of a hostile ability to the primary combat target all
+  read `AbilityDefinition.IsHostile` (see the Pack JS API section).
+  (AbilityResolutionPhase.cs:185; AbilityResolutionPhase.cs:387)
 
 - On success: deduct resource (race modifier applied) via
   `context.VitalsService.Apply(entity, deductKind, -deductCost, "ability.cost")` -- no
@@ -253,4 +270,5 @@ levelling (character-progression.md), the effect lifecycle after
 
 ## Change Log
 
+- 2026-12-24 [ability-hostile-and-cast-only-spells](changes/2026-12-24-ability-hostile-and-cast-only-spells.md) - `hostile` on an ability replaces the three separate guesses; the bridge engages only for hostile abilities and gives spells no command of their own
 - 2026-07-04 [entity-state-mutation-broadcast](changes/2026-07-04-entity-state-mutation-broadcast.md) - ability resource cost is deducted through VitalsService.Apply (reason "ability.cost"), publishing entity.vital.changed instead of a direct stat write
