@@ -1,6 +1,6 @@
 ---
 capability: items-and-containers
-last-updated: 2026-07-03
+last-updated: 2026-12-24
 ---
 
 # Items and Containers
@@ -186,6 +186,79 @@ covered in equipment-and-modifiers.md.
   `EffectData`.
   (src/Tapestry.Engine/Consumables/ConsumableResult.cs:12-22)
 
+### Inspection (2026-12-24, branch `feat/item-inspect`)
+
+- `ItemInspector` is the one reader of an item's numbers for players. EXAMINE,
+  COMPARE and identify all go through it, so they cannot disagree with each
+  other or with combat.
+  (src/Tapestry.Engine/Inventory/ItemInspector.cs:51-175)
+
+- `ItemInspector.Damage(item)` returns the item's own dice, their minimum,
+  maximum and average, and its damage type. It reads the dice and type through
+  `HitResolver.GetWeaponDamageDice` and `GetWeaponDamageType`, the getters the
+  auto-attack phase uses. It is null for an item with no `damage_dice`, and for
+  dice `DiceRoller` cannot roll. The type is null when the item authors no
+  `damage_type`; combat then hits as `bash`, which the report does not claim.
+  (src/Tapestry.Engine/Inventory/ItemInspector.cs:57-77)
+
+- `DiceRoller.TryParse` reads notation exactly as `Roll` does and gives a
+  `DiceExpression` (count, sides, modifier, minimum, maximum, average). `Roll`
+  now goes through it, so a display and a roll cannot read dice differently.
+  (src/Tapestry.Engine/Combat/DiceRoller.cs:18-58,
+  src/Tapestry.Engine/Combat/DiceExpression.cs:7-15)
+
+- `ItemInspector.Compare(first, second)` gives each item's damage, the
+  difference of the two averages (null unless both are weapons), and one row
+  for every stat either item's modifiers change, in `StatType` order, with
+  several modifiers of one stat added up. A row's difference is first minus
+  second. It reports numbers only and never ranks the items.
+  (src/Tapestry.Engine/Inventory/ItemInspector.cs:79-100)
+
+- `ItemInspector.WornInSlotOf(holder, item)` lists what the holder wears whose
+  `slot` property equals the item's, in slot-key order, leaving out the item
+  itself. A two-ring slot gives two answers.
+  (src/Tapestry.Engine/Inventory/ItemInspector.cs:106-120)
+
+- `ItemInspector.Identify(item)` gives what looking does not show: `charges`,
+  `max_charges`, `consume_method`, `effect_id`, `effect_duration`, `hit_bonus`,
+  `attack_speed` (each null when the item has no such property), the `ac` map
+  in name order, and the item's `identify` lines. `identify` is an
+  engine-registered ListString property on items and containers: plain
+  sentences the author writes, shown as written, blank lines dropped. The
+  engine has no proc mechanic, so a proc chance is authored text here and not
+  a number the engine enforces.
+  (src/Tapestry.Engine/Inventory/ItemInspector.cs:122-140,
+  src/Tapestry.Engine/Items/ItemProperties.cs:12-27)
+
+- Script surface on `tapestry.inventory`. The item report is `id`, `name`,
+  `slot`, `slotDisplay`, `weight`, `rarity`, `modifiers`, `damage`, `location`,
+  `isContainer`, `contents`, `identified`. `examineItem(entityId, keyword)`
+  returns it as before, now with `damage`. `inspectItem(entityId, itemId)`
+  returns the same report by id, reaching what examineItem reaches (carried,
+  worn, loose on the room floor); the core pack's EXAMINE uses it for an item
+  on the floor so a worn item of the same name cannot answer instead.
+  `wornInSlotOf(entityId, itemId)` returns a short list, not reports:
+  `[{ id, name, slot, slotDisplay }]`. `compareItems(entityId, firstId,
+  secondId)` returns `{ first, second, averageDifference, stats }`, where first
+  and second are reports. `identifyItem(entityId, itemId)` returns the report
+  with `identified` filled in. compareItems
+  and identifyItem answer only for items the holder carries or wears, and
+  return null otherwise. None of them changes anything or charges a cost.
+  (src/Tapestry.Scripting/Modules/InventoryModule.cs:197-381,
+  src/Tapestry.Scripting/Modules/InventoryModule.cs:875-970)
+
+- The `held` argument type resolves a token to something the actor carries or
+  wears, carried things counted first, then worn ones in slot-key order, with
+  the usual `2.ring` ordinal. It does not reach the floor.
+  (src/Tapestry.Engine/ArgResolver.cs:158-180)
+
+- An ability may be queued at an item. After an ability resolves, the death
+  check skips items and containers: a thing has no hit points, so without that
+  an ability aimed at one announced it dead. The check names the two thing
+  types and not "players and NPCs only", because a mob's type is free text in
+  its YAML.
+  (src/Tapestry.Engine/Heartbeat/AbilityResolutionPhase.cs:332-339)
+
 ### Loot tables
 
 - `LootTable` has an `Id`, a `Guaranteed` list (`{item, count}`), a `Pool`
@@ -216,4 +289,5 @@ covered in equipment-and-modifiers.md.
 - None on record.
 
 ## Change Log
+- 2026-12-24 [item-inspection](changes/2026-12-24-item-inspection.md) - ItemInspector: weapon damage on the item report, compare, worn-in-slot, identify; `held` argument type; abilities may be aimed at items
 - 2026-07-03 [vocabulary-consolidation](changes/2026-07-03-vocabulary-consolidation.md) - fill liquid read from the fill_type property (water hardcode removed); fill_source property retired to a source-marker tag; fixture implies no_get

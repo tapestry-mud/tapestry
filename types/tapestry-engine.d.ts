@@ -311,10 +311,18 @@ declare module "@tapestry/engine" {
   // inventory
   // ---------------------------------------------------------------------------
   export const inventory: {
+    /** compareItems(entityId, firstId, secondId): two carried or worn items side by side, or null. */
+    compareItems(...args: any[]): any;
     destroy(...args: any[]): any;
     drop(...args: any[]): any;
     examineItem(...args: any[]): any;
     fillItem(...args: any[]): any;
+    /** identifyItem(entityId, itemId): the item report plus `identified`, for a carried or worn item, or null. */
+    identifyItem(...args: any[]): any;
+    /** inspectItem(entityId, itemId): the examineItem report for one exact item within reach, or null. */
+    inspectItem(...args: any[]): any;
+    /** wornInSlotOf(entityId, itemId): what the holder wears in the slot this item goes in. */
+    wornInSlotOf(...args: any[]): any;
     findInRoom(...args: any[]): any;
     getAll(...args: any[]): any;
     getAllFromContainer(...args: any[]): any;

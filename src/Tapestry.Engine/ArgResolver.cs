@@ -34,6 +34,7 @@ public class ArgResolver
             ["text"] = (actor, def, token) => (true, token, null),
             ["number"] = (actor, def, token) => ResolveNumber(token),
             ["inventory"] = (actor, def, token) => ResolveInventory(actor, def, token),
+            ["held"] = (actor, def, token) => ResolveHeld(actor, token),
             ["room_item"] = (actor, def, token) => ResolveRoomItem(actor, def, token),
             ["entity"] = (actor, def, token) => ResolveEntity(actor, def, token, includeNpcs: true, includePlayers: true),
             ["player"] = (actor, def, token) => ResolveEntity(actor, def, token, includeNpcs: false, includePlayers: true),
@@ -152,6 +153,29 @@ public class ArgResolver
             return (true, n, null);
         }
         return (false, null, "That's not a number.\r\n");
+    }
+
+    // Carried or worn. Carried things are counted first, then worn ones in slot order,
+    // so "2.ring" can reach a ring on a finger past the one in the pack.
+    private (bool, object?, string?) ResolveHeld(ActorContext actor, string token)
+    {
+        const string notHeld = "You aren't carrying or wearing that.\r\n";
+        var (ordinal, name) = ParseOrdinal(token);
+        var entity = _world.GetEntity(actor.EntityId);
+        if (entity == null)
+        {
+            return (false, null, notHeld);
+        }
+
+        var worn = entity.Equipment
+            .OrderBy(slot => slot.Key, StringComparer.Ordinal)
+            .Select(slot => slot.Value);
+        var match = entity.Contents.Concat(worn)
+            .Where(e => MatchesInput(e, name))
+            .Skip(ordinal - 1)
+            .FirstOrDefault();
+
+        return match != null ? (true, ToItemObj(match), null) : (false, null, notHeld);
     }
 
     private (bool, object?, string?) ResolveInventory(ActorContext actor, ArgDefinition def, string token)

@@ -244,45 +244,140 @@ public class InventoryModule : IJintApiModule
                     return null;
                 }
 
-                var isContainer = item.Type == EntityTypes.Container;
-                object[]? contents = null;
-                if (isContainer)
+                return DescribeItem(item, location, null);
+            }),
+
+            // inspectItem(entityId, itemId) -> the examineItem report for one exact item.
+            // Reach is the same: carried, worn, or loose on the floor of the room. Use
+            // this when the id is already known, so a worn item with the same name
+            // cannot answer for the one that was meant.
+            inspectItem = new Func<string, string, object?>((entityId, itemId) =>
+            {
+                var holder = FindEntity(entityId);
+                if (holder == null)
                 {
-                    contents = item.Contents
-                        .Select(i => (object)new { id = i.Id.ToString(), name = i.Name })
-                        .ToArray();
+                    return null;
                 }
 
-                var slotName = item.GetProperty<string>(InventoryProperties.Slot);
-                string? slotDisplay = null;
-                if (slotName != null)
+                var item = FindWithinReach(holder, itemId, out var location);
+                if (item == null)
                 {
-                    var slotDef = _slotRegistry.GetSlot(slotName);
-                    slotDisplay = slotDef?.Display;
+                    return null;
                 }
 
-                var modifiers = item.GetProperty<List<StatModifier>>(InventoryProperties.Modifiers);
-                object[]? modArray = null;
-                if (modifiers != null)
+                return DescribeItem(item, location, null);
+            }),
+
+            // wornInSlotOf(entityId, itemId) -> what the holder wears in the slot this
+            // item goes in, in slot order: [{ id, name, slot, slotDisplay }]. Two rings
+            // give two entries. The item itself is left out.
+            wornInSlotOf = new Func<string, string, object[]>((entityId, itemId) =>
+            {
+                var holder = FindEntity(entityId);
+                if (holder == null)
                 {
-                    modArray = modifiers
-                        .Select(m => (object)new { stat = m.Stat.ToString(), value = m.Value })
-                        .ToArray();
+                    return Array.Empty<object>();
                 }
 
+                var item = FindHeld(holder, itemId, out _);
+                if (item == null)
+                {
+                    return Array.Empty<object>();
+                }
+
+                return ItemInspector.WornInSlotOf(holder, item)
+                    .Select(worn =>
+                    {
+                        var slot = worn.GetProperty<string>(InventoryProperties.Slot);
+                        return (object)new
+                        {
+                            id = worn.Id.ToString(),
+                            name = worn.Name,
+                            slot = slot,
+                            slotDisplay = slot == null ? null : _slotRegistry.GetSlot(slot)?.Display
+                        };
+                    })
+                    .ToArray();
+            }),
+
+            // compareItems(entityId, firstId, secondId) -> two carried or worn items side
+            // by side, or null when either is not on the holder:
+            //   { first, second,                    two examineItem reports
+            //     averageDifference,                first average minus second, null unless both are weapons
+            //     stats: [{ stat, first, second, difference }] }   every stat either item changes
+            // Numbers only. Which item is better is left to whoever is asking.
+            compareItems = new Func<string, string, string, object?>((entityId, firstId, secondId) =>
+            {
+                var holder = FindEntity(entityId);
+                if (holder == null)
+                {
+                    return null;
+                }
+
+                var first = FindHeld(holder, firstId, out var firstLocation);
+                var second = FindHeld(holder, secondId, out var secondLocation);
+                if (first == null || second == null)
+                {
+                    return null;
+                }
+
+                var comparison = ItemInspector.Compare(first, second);
                 return new
                 {
-                    id = item.Id.ToString(),
-                    name = item.Name,
-                    slot = slotName,
-                    slotDisplay = slotDisplay,
-                    weight = item.GetProperty<int>(InventoryProperties.Weight),
-                    rarity = item.GetProperty<string>(ItemProperties.Rarity),
-                    modifiers = modArray,
-                    location = location,
-                    isContainer = isContainer,
-                    contents = contents
+                    first = DescribeItem(first, firstLocation, null),
+                    second = DescribeItem(second, secondLocation, null),
+                    averageDifference = comparison.AverageDifference,
+                    stats = comparison.Stats
+                        .Select(stat => (object)new
+                        {
+                            stat = stat.Stat.ToString(),
+                            first = stat.First,
+                            second = stat.Second,
+                            difference = stat.Difference
+                        })
+                        .ToArray()
                 };
+            }),
+
+            // identifyItem(entityId, itemId) -> the examineItem report for a carried or
+            // worn item, plus `identified`: what looking does not show.
+            //   { charges, maxCharges, consumeMethod, effectId, effectDuration,
+            //     hitBonus, attackSpeed,           each null when the item has none
+            //     armor: [{ type, value }],        by damage type, in name order
+            //     notes: [string],                 the item's authored `identify` lines
+            //     hasAnything }
+            // Null when the item is not on the holder. This only reads. What it costs to
+            // identify something is the caller's business.
+            identifyItem = new Func<string, string, object?>((entityId, itemId) =>
+            {
+                var holder = FindEntity(entityId);
+                if (holder == null)
+                {
+                    return null;
+                }
+
+                var item = FindHeld(holder, itemId, out var location);
+                if (item == null)
+                {
+                    return null;
+                }
+
+                var identified = ItemInspector.Identify(item);
+                return DescribeItem(item, location, new
+                {
+                    charges = identified.Charges,
+                    maxCharges = identified.MaxCharges,
+                    consumeMethod = identified.ConsumeMethod,
+                    effectId = identified.EffectId,
+                    effectDuration = identified.EffectDuration,
+                    hitBonus = identified.HitBonus,
+                    attackSpeed = identified.AttackSpeed,
+                    armor = identified.Armor
+                        .Select(entry => (object)new { type = entry.Key, value = entry.Value })
+                        .ToArray(),
+                    notes = identified.Notes.ToArray(),
+                    hasAnything = identified.HasAnything
+                });
             }),
 
             findItemsInRoom = new Func<string, object[]>(entityId =>
@@ -768,6 +863,109 @@ public class InventoryModule : IJintApiModule
                     sourceName = source.Name
                 };
             })
+        };
+    }
+
+    private Entity? FindEntity(string entityId)
+    {
+        return Guid.TryParse(entityId, out var id) ? _world.GetEntity(id) : null;
+    }
+
+    // Carried or worn by the holder. Nothing else counts as held.
+    private static Entity? FindHeld(Entity holder, string itemId, out string location)
+    {
+        location = "inventory";
+        if (!Guid.TryParse(itemId, out var id))
+        {
+            return null;
+        }
+
+        var carried = holder.Contents.FirstOrDefault(item => item.Id == id);
+        if (carried != null)
+        {
+            return carried;
+        }
+
+        location = "equipped";
+        return holder.Equipment.Values.FirstOrDefault(item => item.Id == id);
+    }
+
+    // Held, or loose on the floor of the holder's room: what examineItem can reach.
+    private Entity? FindWithinReach(Entity holder, string itemId, out string location)
+    {
+        var held = FindHeld(holder, itemId, out location);
+        if (held != null || holder.LocationRoomId == null || !Guid.TryParse(itemId, out var id))
+        {
+            return held;
+        }
+
+        location = "room";
+        return _world.GetRoom(holder.LocationRoomId)?.Entities.FirstOrDefault(entity =>
+            entity.Id == id
+            && (entity.Type == EntityTypes.Item || entity.Type == EntityTypes.Container)
+            && entity.Container == null);
+    }
+
+    // The one item report. examineItem, inspectItem, compareItems and identifyItem all
+    // hand this back, so a renderer written for one reads the others.
+    private object DescribeItem(Entity item, string location, object? identified)
+    {
+        var isContainer = item.Type == EntityTypes.Container;
+        object[]? contents = null;
+        if (isContainer)
+        {
+            contents = item.Contents
+                .Select(i => (object)new { id = i.Id.ToString(), name = i.Name })
+                .ToArray();
+        }
+
+        var slotName = item.GetProperty<string>(InventoryProperties.Slot);
+        string? slotDisplay = null;
+        if (slotName != null)
+        {
+            var slotDef = _slotRegistry.GetSlot(slotName);
+            slotDisplay = slotDef?.Display;
+        }
+
+        var modifiers = item.GetProperty<List<StatModifier>>(InventoryProperties.Modifiers);
+        object[]? modArray = null;
+        if (modifiers != null)
+        {
+            modArray = modifiers
+                .Select(m => (object)new { stat = m.Stat.ToString(), value = m.Value })
+                .ToArray();
+        }
+
+        // The item's own dice through the getters combat uses. Null for anything that
+        // is not a weapon. `type` is null when the item names no damage type.
+        var weapon = ItemInspector.Damage(item);
+        object? damage = null;
+        if (weapon != null)
+        {
+            damage = new
+            {
+                dice = weapon.Dice,
+                minimum = weapon.Minimum,
+                maximum = weapon.Maximum,
+                average = weapon.Average,
+                type = weapon.Type
+            };
+        }
+
+        return new
+        {
+            id = item.Id.ToString(),
+            name = item.Name,
+            slot = slotName,
+            slotDisplay = slotDisplay,
+            weight = item.GetProperty<int>(InventoryProperties.Weight),
+            rarity = item.GetProperty<string>(ItemProperties.Rarity),
+            modifiers = modArray,
+            damage = damage,
+            location = location,
+            isContainer = isContainer,
+            contents = contents,
+            identified = identified
         };
     }
 }
