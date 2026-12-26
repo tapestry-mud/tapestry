@@ -250,6 +250,19 @@ public class InventoryModuleInspectTests
     }
 
     [Fact]
+    public void IdentifyItem_RevealsHowMuchAConsumableDoes()
+    {
+        var scene = Build();
+        var draught = scene.Carried("a cherry draught", "draught");
+        draught.SetProperty(ConsumableProperties.ConsumeMethod, "quaff");
+        draught.SetProperty(ConsumableProperties.EffectId, "core:instant-heal");
+        draught.SetProperty(ConsumableProperties.EffectData, new Dictionary<string, object?> { ["heal_hp"] = 25 });
+
+        scene.Run($"var d = tapestry.inventory.identifyItem('{scene.Player.Id}', '{draught.Id}').identified; ", "[d.effectId, d.effectData.length, d.effectData[0].key, d.effectData[0].value, d.hasAnything].join('|')")
+            .Should().Be("core:instant-heal|1|heal_hp|25|true");
+    }
+
+    [Fact]
     public void IdentifyItem_OfAPlainItem_SaysThereIsNothingMore()
     {
         var scene = Build();

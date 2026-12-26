@@ -21,7 +21,7 @@ known constraints, and change history.
 | Death and Corpses | [death-and-corpses.md](death-and-corpses.md) | 2026-07-03 |
 | Output Pipeline | [output-pipeline.md](output-pipeline.md) | 2026-07-23 |
 | Rest and Recovery | [rest-and-recovery.md](rest-and-recovery.md) | 2026-08-01 |
-| Persistence | [persistence.md](persistence.md) | 2026-07-22 |
+| Persistence | [persistence.md](persistence.md) | 2026-12-25 |
 | Telnet Protocol | [telnet-protocol.md](telnet-protocol.md) | 2026-06-14 |
 | Sessions and Connections | [sessions-and-connections.md](sessions-and-connections.md) | 2026-08-02 |
 | Login and Accounts | [login-and-accounts.md](login-and-accounts.md) | 2026-06-13 |
@@ -29,7 +29,7 @@ known constraints, and change history.
 | Events | [events.md](events.md) | 2026-08-02 |
 | World Entity Store | [world-entity-store.md](world-entity-store.md) | 2026-08-02 |
 | World Geography | [world-geography.md](world-geography.md) | 2026-06-27 |
-| Items and Containers | [items-and-containers.md](items-and-containers.md) | 2026-12-24 |
+| Items and Containers | [items-and-containers.md](items-and-containers.md) | 2026-12-25 |
 | Equipment and Modifiers | [equipment-and-modifiers.md](equipment-and-modifiers.md) | 2026-06-12 |
 | Quests | [quests.md](quests.md) | 2026-12-23 |
 | Abilities | [abilities.md](abilities.md) | 2026-12-24 |

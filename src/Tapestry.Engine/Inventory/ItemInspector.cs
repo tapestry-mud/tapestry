@@ -27,6 +27,7 @@ public sealed record ItemComparison(
 /// What identifying an item reveals beyond looking at it. Every member is null or empty
 /// when the item has nothing of that kind.
 /// </summary>
+/// <param name="EffectData">What the effect is authored to do, such as heal_hp 25: each value as written, in name order.</param>
 public sealed record ItemIdentification(
     int? Charges,
     int? MaxCharges,
@@ -36,12 +37,13 @@ public sealed record ItemIdentification(
     int? HitBonus,
     int? AttackSpeed,
     IReadOnlyList<KeyValuePair<string, int>> Armor,
+    IReadOnlyList<KeyValuePair<string, string>> EffectData,
     IReadOnlyList<string> Notes)
 {
     public bool HasAnything =>
         Charges != null || MaxCharges != null || ConsumeMethod != null || EffectId != null
         || EffectDuration != null || HitBonus != null || AttackSpeed != null
-        || Armor.Count > 0 || Notes.Count > 0;
+        || Armor.Count > 0 || EffectData.Count > 0 || Notes.Count > 0;
 }
 
 /// <summary>
@@ -135,6 +137,7 @@ public static class ItemInspector
             armor == null
                 ? Array.Empty<KeyValuePair<string, int>>()
                 : armor.OrderBy(entry => entry.Key, StringComparer.Ordinal).ToList(),
+            EffectNumbers(item),
             notes == null
                 ? Array.Empty<string>()
                 : notes.Where(line => !string.IsNullOrWhiteSpace(line)).Select(line => line.Trim()).ToList());
@@ -155,6 +158,41 @@ public static class ItemInspector
         }
 
         return totals;
+    }
+
+    // What the item's effect is authored to do: `effect_data`, each value as written, in
+    // name order. This reads the map the way ConsumableService reads it to publish
+    // item.consumed, so identify never states an amount that using the item would not
+    // hand to a script. Only plain values are reported: a number, a word, true or false. A
+    // nested list or map has no one-line form and is left out.
+    private static IReadOnlyList<KeyValuePair<string, string>> EffectNumbers(Entity item)
+    {
+        var data = item.GetProperty<Dictionary<string, object>>(ConsumableProperties.EffectData);
+        if (data == null)
+        {
+            return Array.Empty<KeyValuePair<string, string>>();
+        }
+
+        var entries = new List<KeyValuePair<string, string>>();
+        foreach (var (key, raw) in data)
+        {
+            var value = raw switch
+            {
+                string text => text.Trim(),
+                bool flag => flag ? "true" : "false",
+                IFormattable number when raw.GetType().IsPrimitive || raw is decimal =>
+                    number.ToString(null, System.Globalization.CultureInfo.InvariantCulture),
+                _ => null
+            };
+            if (string.IsNullOrWhiteSpace(key) || string.IsNullOrEmpty(value))
+            {
+                continue;
+            }
+
+            entries.Add(new KeyValuePair<string, string>(key, value));
+        }
+
+        return entries.OrderBy(entry => entry.Key, StringComparer.Ordinal).ToList();
     }
 
     private static int? Number(Entity item, string key)

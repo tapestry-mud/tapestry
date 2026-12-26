@@ -342,6 +342,8 @@ public class InventoryModule : IJintApiModule
             // identifyItem(entityId, itemId) -> the examineItem report for a carried or
             // worn item, plus `identified`: what looking does not show.
             //   { charges, maxCharges, consumeMethod, effectId, effectDuration,
+            //     effectData: [{ key, value }],    what the effect is authored to do, such as
+            //                                      heal_hp 25: value is text as written, in key order
             //     hitBonus, attackSpeed,           each null when the item has none
             //     armor: [{ type, value }],        by damage type, in name order
             //     notes: [string],                 the item's authored `identify` lines
@@ -370,6 +372,9 @@ public class InventoryModule : IJintApiModule
                     consumeMethod = identified.ConsumeMethod,
                     effectId = identified.EffectId,
                     effectDuration = identified.EffectDuration,
+                    effectData = identified.EffectData
+                        .Select(entry => (object)new { key = entry.Key, value = entry.Value })
+                        .ToArray(),
                     hitBonus = identified.HitBonus,
                     attackSpeed = identified.AttackSpeed,
                     armor = identified.Armor

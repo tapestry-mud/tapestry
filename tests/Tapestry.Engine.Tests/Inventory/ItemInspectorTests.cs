@@ -226,6 +226,7 @@ public class ItemInspectorTests
         identified.HitBonus.Should().BeNull();
         identified.AttackSpeed.Should().BeNull();
         identified.Armor.Should().BeEmpty();
+        identified.EffectData.Should().BeEmpty();
         identified.Notes.Should().BeEmpty();
         identified.HasAnything.Should().BeFalse();
     }
@@ -248,6 +249,45 @@ public class ItemInspectorTests
         identified.EffectId.Should().Be("slow");
         identified.EffectDuration.Should().Be(20);
         identified.HasAnything.Should().BeTrue();
+    }
+
+    [Fact]
+    public void Identify_RevealsHowMuchAnEffectDoes_InNameOrder()
+    {
+        // The shape the content loader stores: effect_data is transient, so its values
+        // stay as authored and are not typed.
+        var draught = Item("a draught");
+        draught.SetProperty(ConsumableProperties.EffectId, "core:instant-heal");
+        draught.SetProperty(ConsumableProperties.EffectData,
+            new Dictionary<string, object?> { ["heal_hp"] = 25, ["ability_id"] = "parry" });
+
+        var identified = ItemInspector.Identify(draught);
+
+        identified.EffectData.Should().Equal(
+            new KeyValuePair<string, string>("ability_id", "parry"),
+            new KeyValuePair<string, string>("heal_hp", "25"));
+        identified.HasAnything.Should().BeTrue();
+    }
+
+    [Fact]
+    public void Identify_ReportsOnlyPlainEffectValues()
+    {
+        var charm = Item("a charm");
+        charm.SetProperty(ConsumableProperties.EffectData, new Dictionary<string, object?>
+        {
+            ["heal_resource"] = 30,
+            ["half"] = 2.5,
+            ["lasting"] = true,
+            ["blank"] = "  ",
+            ["missing"] = null,
+            ["steps"] = new List<object> { 1, 2 },
+            ["nested"] = new Dictionary<string, object?> { ["deep"] = 1 }
+        });
+
+        ItemInspector.Identify(charm).EffectData.Should().Equal(
+            new KeyValuePair<string, string>("half", "2.5"),
+            new KeyValuePair<string, string>("heal_resource", "30"),
+            new KeyValuePair<string, string>("lasting", "true"));
     }
 
     [Fact]

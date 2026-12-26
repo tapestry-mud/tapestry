@@ -1,6 +1,6 @@
 ---
 capability: items-and-containers
-last-updated: 2026-12-24
+last-updated: 2026-12-25
 ---
 
 # Items and Containers
@@ -25,14 +25,26 @@ covered in equipment-and-modifiers.md.
 
 - `modifiers` is a list of `{ stat, value }` entries; valid stats are members
   of the `StatType` enum. At instantiation, all modifiers are stored on the
-  entity under the `modifiers` property (transient, not persisted).
-  (src/Tapestry.Engine/Items/ItemTemplate.cs:44-52)
+  entity under the `modifiers` property (transient, not persisted). Each one's
+  source is `equipment:<item id>`, so taking the item off removes exactly its
+  own bonus.
+  (src/Tapestry.Engine/Items/ItemTemplate.cs:45, src/Tapestry.Engine/Items/ItemTemplate.cs:73-86)
+
+- An item loaded from a player save gets back from its template what a save
+  never writes. `RestoreUnsaved(entity, isUnsaved)` sets each template property
+  the caller says is not persisted (the serializer passes "registered
+  transient", which today means `effect_data`) and rebuilds the `modifiers`
+  list. It replaces nothing the item already carries. Without this a healing
+  draught carried through a logout kept its `effect_id` and lost its amount,
+  and a sword lost the modifiers it shows and grants when put on.
+  (src/Tapestry.Engine/Items/ItemTemplate.cs:50-71,
+  src/Tapestry.Engine/Persistence/PlayerSerializer.cs:176-192)
 
 - Instantiation calls `CreateEntity()`: copies tags, keywords, and properties
   onto a new entity; sets `template_id` to the template id; skips a property
   named `room_id` if present. Nested `Dictionary<object, object>` property
   values are recursively normalized to `Dictionary<string, object?>`.
-  (src/Tapestry.Engine/Items/ItemTemplate.cs:19-55)
+  (src/Tapestry.Engine/Items/ItemTemplate.cs:21-48)
 
 - `ItemRegistry` stores templates by id and exposes `CreateItem(templateId)`,
   `GetTemplate`, `HasTemplate`, and `AllTemplates`.
@@ -191,7 +203,7 @@ covered in equipment-and-modifiers.md.
 - `ItemInspector` is the one reader of an item's numbers for players. EXAMINE,
   COMPARE and identify all go through it, so they cannot disagree with each
   other or with combat.
-  (src/Tapestry.Engine/Inventory/ItemInspector.cs:51-175)
+  (src/Tapestry.Engine/Inventory/ItemInspector.cs:53-204)
 
 - `ItemInspector.Damage(item)` returns the item's own dice, their minimum,
   maximum and average, and its damage type. It reads the dice and type through
@@ -199,7 +211,7 @@ covered in equipment-and-modifiers.md.
   auto-attack phase uses. It is null for an item with no `damage_dice`, and for
   dice `DiceRoller` cannot roll. The type is null when the item authors no
   `damage_type`; combat then hits as `bash`, which the report does not claim.
-  (src/Tapestry.Engine/Inventory/ItemInspector.cs:57-77)
+  (src/Tapestry.Engine/Inventory/ItemInspector.cs:59-79)
 
 - `DiceRoller.TryParse` reads notation exactly as `Roll` does and gives a
   `DiceExpression` (count, sides, modifier, minimum, maximum, average). `Roll`
@@ -212,22 +224,29 @@ covered in equipment-and-modifiers.md.
   for every stat either item's modifiers change, in `StatType` order, with
   several modifiers of one stat added up. A row's difference is first minus
   second. It reports numbers only and never ranks the items.
-  (src/Tapestry.Engine/Inventory/ItemInspector.cs:79-100)
+  (src/Tapestry.Engine/Inventory/ItemInspector.cs:81-102)
 
 - `ItemInspector.WornInSlotOf(holder, item)` lists what the holder wears whose
   `slot` property equals the item's, in slot-key order, leaving out the item
   itself. A two-ring slot gives two answers.
-  (src/Tapestry.Engine/Inventory/ItemInspector.cs:106-120)
+  (src/Tapestry.Engine/Inventory/ItemInspector.cs:108-122)
 
 - `ItemInspector.Identify(item)` gives what looking does not show: `charges`,
   `max_charges`, `consume_method`, `effect_id`, `effect_duration`, `hit_bonus`,
   `attack_speed` (each null when the item has no such property), the `ac` map
-  in name order, and the item's `identify` lines. `identify` is an
+  in name order, `effect_data` as key and value pairs in name order (each value
+  as text, the way its author wrote it: a draught with `heal_hp: 25` reports
+  `heal_hp` and `25`), and the item's `identify` lines. `effect_data` is read
+  the way `ConsumableService` reads it to publish `item.consumed`, so identify
+  never states an amount that using the item would not hand to a script. Only
+  plain values are reported (a number, a word, true or false); a nested list or
+  map has no one-line form and is left out. `identify` is an
   engine-registered ListString property on items and containers: plain
   sentences the author writes, shown as written, blank lines dropped. The
   engine has no proc mechanic, so a proc chance is authored text here and not
   a number the engine enforces.
-  (src/Tapestry.Engine/Inventory/ItemInspector.cs:122-140,
+  (src/Tapestry.Engine/Inventory/ItemInspector.cs:124-144,
+  src/Tapestry.Engine/Inventory/ItemInspector.cs:163-196,
   src/Tapestry.Engine/Items/ItemProperties.cs:12-27)
 
 - Script surface on `tapestry.inventory`. The item report is `id`, `name`,
@@ -241,11 +260,12 @@ covered in equipment-and-modifiers.md.
   `[{ id, name, slot, slotDisplay }]`. `compareItems(entityId, firstId,
   secondId)` returns `{ first, second, averageDifference, stats }`, where first
   and second are reports. `identifyItem(entityId, itemId)` returns the report
-  with `identified` filled in. compareItems
+  with `identified` filled in; its `effectData` is `[{ key, value }]`, value as
+  text. compareItems
   and identifyItem answer only for items the holder carries or wears, and
   return null otherwise. None of them changes anything or charges a cost.
-  (src/Tapestry.Scripting/Modules/InventoryModule.cs:197-381,
-  src/Tapestry.Scripting/Modules/InventoryModule.cs:875-970)
+  (src/Tapestry.Scripting/Modules/InventoryModule.cs:197-386,
+  src/Tapestry.Scripting/Modules/InventoryModule.cs:880-975)
 
 - The `held` argument type resolves a token to something the actor carries or
   wears, carried things counted first, then worn ones in slot-key order, with
@@ -289,5 +309,7 @@ covered in equipment-and-modifiers.md.
 - None on record.
 
 ## Change Log
+- 2026-12-25 [items-keep-template-values-through-save](changes/2026-12-25-items-keep-template-values-through-save.md) - an item loaded from a save gets its stat modifiers and transient template properties back from its template
+- 2026-12-25 [item-inspection](changes/2026-12-24-item-inspection.md) - identify reports `effect_data`, so a consumable's report can say how much it does
 - 2026-12-24 [item-inspection](changes/2026-12-24-item-inspection.md) - ItemInspector: weapon damage on the item report, compare, worn-in-slot, identify; `held` argument type; abilities may be aimed at items
 - 2026-07-03 [vocabulary-consolidation](changes/2026-07-03-vocabulary-consolidation.md) - fill liquid read from the fill_type property (water hardcode removed); fill_source property retired to a source-marker tag; fixture implies no_get

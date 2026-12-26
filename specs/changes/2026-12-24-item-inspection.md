@@ -1,5 +1,5 @@
 ---
-release: unreleased
+release: 0.2.2
 specs: [items-and-containers.md]
 ---
 
@@ -15,8 +15,9 @@ no way to hold something back about an item until the player earns the knowledge
 `ItemInspector` is the one reader of an item's numbers for players. It reports a weapon's dice,
 range, average and authored damage type through the getters combat uses, compares two items stat
 by stat without ranking them, lists what is worn in an item's slot, and gathers what ordinary
-looking leaves out (charges, how the item is used, its effect, hit bonus, attack speed, armor by
-damage type, and the item's authored `identify` lines).
+looking leaves out (charges, how the item is used, its effect and the numbers authored for it in
+`effect_data`, hit bonus, attack speed, armor by damage type, and the item's authored `identify`
+lines).
 
 `tapestry.inventory` gains `inspectItem`, `wornInSlotOf`, `compareItems` and `identifyItem`, and
 `examineItem` gains a `damage` block. `held` is a new argument type: something the actor carries

@@ -42,7 +42,37 @@ public class ItemTemplate
         }
 
         entity.SetProperty(CommonProperties.TemplateId, Id);
+        entity.SetProperty(InventoryProperties.Modifiers, BuildModifiers(entity));
 
+        return entity;
+    }
+
+    /// <summary>
+    /// Puts back on an item loaded from a save what the save never writes: the template's
+    /// stat modifiers, and each template property <paramref name="isUnsaved"/> says is not
+    /// persisted. Nothing the item already carries is replaced.
+    /// </summary>
+    public void RestoreUnsaved(Entity entity, Func<string, bool> isUnsaved)
+    {
+        foreach (var (key, val) in Properties)
+        {
+            if (key == "room_id" || entity.HasProperty(key) || !isUnsaved(key))
+            {
+                continue;
+            }
+
+            entity.SetProperty(key, NormalizeValue(val));
+        }
+
+        if (!entity.HasProperty(InventoryProperties.Modifiers))
+        {
+            entity.SetProperty(InventoryProperties.Modifiers, BuildModifiers(entity));
+        }
+    }
+
+    // The source names the item, so taking the item off removes exactly its own bonus.
+    private List<StatModifier> BuildModifiers(Entity entity)
+    {
         var statModifiers = new List<StatModifier>();
         foreach (var mod in Modifiers)
         {
@@ -51,9 +81,8 @@ public class ItemTemplate
                 statModifiers.Add(new StatModifier($"equipment:{entity.Id}", statType, mod.Value));
             }
         }
-        entity.SetProperty(InventoryProperties.Modifiers, statModifiers);
 
-        return entity;
+        return statModifiers;
     }
 
     private static object? NormalizeValue(object? val)

@@ -1,6 +1,6 @@
 ---
 capability: persistence
-last-updated: 2026-07-22
+last-updated: 2026-12-25
 ---
 
 # Persistence
@@ -81,6 +81,17 @@ tests/Tapestry.Engine.Tests/Persistence/PlayerPersistencePhaseFilterTests.cs)
   (containers and their contents) are stored in a flat `Items` list with an optional
   `Container` GUID field to recreate the hierarchy on load.
   (src/Tapestry.Engine/Persistence/PlayerSerializer.cs:40-42, 69-126)
+
+- An item is rebuilt on load from its saved properties, and then gets back from
+  its template what a save never writes: the template's stat modifiers and each
+  template property registered transient (`effect_data`). The template is found
+  by the item's saved `template_id`. A saved property is never replaced. An item
+  with no template id, or whose template is no longer registered, loads as it was
+  saved. The serializer does this only when it was built with an `ItemRegistry`,
+  which the engine's service registration provides.
+  (src/Tapestry.Engine/Persistence/PlayerSerializer.cs:96-97,
+  src/Tapestry.Engine/Persistence/PlayerSerializer.cs:176-192,
+  src/Tapestry.Engine/Items/ItemTemplate.cs:50-71)
 
 - Items carry: `Id`, `Name`, `Type`, `Container`, `Tags`, `Keywords`, and a
   `Properties` map. PlayerSpawner.cs:70-76 never rehydrates items from
@@ -309,6 +320,7 @@ persistence mechanism and has no connection to the save/load system described ab
 
 ## Change Log
 
+- 2026-12-25 [items-keep-template-values-through-save](changes/2026-12-25-items-keep-template-values-through-save.md) - items loaded from a player save get their stat modifiers and transient template properties (effect_data) back from their template
 - 2026-07-22 [player-save-hygiene](changes/2026-07-22-player-save-hygiene.md) - serializer drops unregistered keys with a per-key warning instead of enveloping them; distributed_from registered as a keeper so it survives; flow scratch is a separate never-persisted store; sidecar-file principle recorded for resumable flows
 - 2026-07-04 [entity-state-mutation-broadcast](changes/2026-07-04-entity-state-mutation-broadcast.md) - PropertyRegistry gains an independent observable-topic map (RegisterObservable/TryGetObservableTopic) with changeTopic validation; sustenance and alignment marked observable on the status topic
 - 2026-07-03 [vocabulary-consolidation](changes/2026-07-03-vocabulary-consolidation.md) - player serializer read-old-write-new key map upgrades wimpy_threshold and the ROM negation trio on load

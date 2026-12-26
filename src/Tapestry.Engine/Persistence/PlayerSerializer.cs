@@ -1,5 +1,6 @@
 using Microsoft.Extensions.Logging;
 using Tapestry.Engine.Inventory;
+using Tapestry.Engine.Items;
 using Tapestry.Engine.Stats;
 
 namespace Tapestry.Engine.Persistence;
@@ -16,10 +17,13 @@ public class PlayerSerializer
     private readonly PropertyRegistry _registry;
     private readonly ILogger<PlayerSerializer> _logger;
 
-    public PlayerSerializer(PropertyRegistry registry, ILogger<PlayerSerializer> logger)
+    private readonly ItemRegistry? _itemRegistry;
+
+    public PlayerSerializer(PropertyRegistry registry, ILogger<PlayerSerializer> logger, ItemRegistry? itemRegistry = null)
     {
         _registry = registry;
         _logger = logger;
+        _itemRegistry = itemRegistry;
     }
 
     public PlayerSaveData ToSaveData(
@@ -90,6 +94,7 @@ public class PlayerSerializer
             }
 
             DeserializeProperties(item, itemData.Properties ?? new Dictionary<string, object?>());
+            RestoreFromTemplate(item);
 
             itemDict[itemId] = item;
             allItems.Add(item);
@@ -166,6 +171,24 @@ public class PlayerSerializer
                 Value = m.Value
             }).ToList()
         };
+    }
+
+    // A save keeps only what the registry says to persist. Two things an item gets from
+    // its template are never written: its stat modifiers and transient properties such as
+    // `effect_data`. Without this a healing draught carried through a logout keeps its
+    // effect and loses its amount, and a sword loses the modifiers it shows and grants.
+    // An item with no template, or one whose template is gone, loads as it was saved.
+    private void RestoreFromTemplate(Entity item)
+    {
+        var templateId = item.GetProperty<string>(CommonProperties.TemplateId);
+        if (_itemRegistry == null || string.IsNullOrEmpty(templateId))
+        {
+            return;
+        }
+
+        _itemRegistry.GetTemplate(templateId)?.RestoreUnsaved(
+            item,
+            key => _registry.TryResolveByName(key, out var entry) && entry.Transient);
     }
 
     private Dictionary<string, object?> SerializeProperties(Entity owner, IReadOnlyDictionary<string, object?> properties)

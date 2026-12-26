@@ -317,7 +317,7 @@ declare module "@tapestry/engine" {
     drop(...args: any[]): any;
     examineItem(...args: any[]): any;
     fillItem(...args: any[]): any;
-    /** identifyItem(entityId, itemId): the item report plus `identified`, for a carried or worn item, or null. */
+    /** identifyItem(entityId, itemId): the item report plus `identified`, for a carried or worn item, or null. `identified.effectData` is [{ key, value }], the effect's authored numbers as text. */
     identifyItem(...args: any[]): any;
     /** inspectItem(entityId, itemId): the examineItem report for one exact item within reach, or null. */
     inspectItem(...args: any[]): any;
