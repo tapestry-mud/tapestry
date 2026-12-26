@@ -1,6 +1,6 @@
 ---
 capability: heartbeat
-last-updated: 2026-06-22
+last-updated: 2026-12-25
 ---
 
 # Heartbeat / Tick System
@@ -44,9 +44,12 @@ Each call to `GameLoop.Tick()` executes the following phases in order.
   (GameLoop.cs:173; GameLoopHardeningTests.Tick_processes_system_events_before_commands)
 
 - **ProcessCommands:** For every active session, up to 10 commands per session per tick are
-  dequeued and routed through `CommandRouter.Route`. Empty input sets
+  dequeued and routed through `CommandRouter.Route`. Input over the cap stays queued, in
+  order, for the next tick; the cap never discards a command. Input that arrives while the
+  tick is draining joins the same drain. Empty input sets
   `NeedsPromptRefresh = true` without routing. Input `!` repeats the last command.
-  (GameLoop.cs:208; GameLoop.cs:28 `MaxCommandsPerSessionPerTick`)
+  (GameLoop.cs:208; GameLoop.cs:28 `MaxCommandsPerSessionPerTick`;
+  GameLoopTests.Tick_CommandsOverThePerTickCap_WaitForTheNextTick)
 
 - **DrainNotifications:** Fires `OnNotificationDrain` so subscribers can deliver queued
   player messages (GMCP banners, achievements, etc.) after all commands have run.
@@ -239,6 +242,7 @@ reading game clock state from scripts.
 
 ## Change Log
 
+- 2026-12-25 [per-tick-command-cap-defers](changes/2026-12-25-per-tick-command-cap-defers.md) - the 10-per-tick command cap leaves excess input queued for the next tick; it used to discard the command that hit the cap
 - 2026-06-22 [solo-oracle-engine-seams](changes/2026-06-22-solo-oracle-engine-seams.md) - E4: `AreaTickState.RepopDisabled`; `SpawnManager.Tick` skips respawn for oracle-owned areas
 - 2026-06-22 [solo-oracle-slice-1](changes/2026-06-22-solo-oracle-slice-1.md) - repop-off guard: `reset_interval <= 0` disables recurring area reset (solo/oracle areas populate once at boot, never repop)
 - 2026-06-21 [boss-combat-slice-1](changes/2026-06-21-boss-combat-slice-1.md) - `SwellClockPulse` (Cadence 1, Priority 90) drives the per-fight swell clock

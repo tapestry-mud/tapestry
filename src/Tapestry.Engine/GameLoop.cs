@@ -230,9 +230,11 @@ public class GameLoop
             _metrics.InputQueueDepth.Record(session.InputQueueCount);
 
             var sessionCommandsThisTick = 0;
-            while (session.TryDequeueInput(out var input))
+            // Check the cap BEFORE dequeuing: input over the cap stays queued for the next tick.
+            // Dequeuing first would throw away the command that hit the cap.
+            while (sessionCommandsThisTick < MaxCommandsPerSessionPerTick
+                && session.TryDequeueInput(out var input))
             {
-                if (sessionCommandsThisTick >= MaxCommandsPerSessionPerTick) { break; }
                 sessionCommandsThisTick++;
 
                 session.UpdateLastInputTick(_tickCount);

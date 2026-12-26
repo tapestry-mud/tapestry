@@ -39,6 +39,53 @@ public class GameLoopTests
     }
 
     [Fact]
+    public void Tick_CommandsOverThePerTickCap_WaitForTheNextTick()
+    {
+        var (loop, registry, sessions, world, _) = CreateLoop();
+        var ran = new List<string>();
+        registry.Register("say", (ctx) => { ran.Add(ctx.RawArgs[0]); }, packName: "test");
+
+        var (session, _) = AddPlayer(sessions, world, "test:room");
+        for (var i = 1; i <= 25; i++)
+        {
+            session.EnqueueInput("say " + i);
+        }
+
+        loop.Tick();
+        ran.Should().Equal(Enumerable.Range(1, 10).Select(i => i.ToString()));
+        session.InputQueueCount.Should().Be(15, "the cap defers input, it never discards it");
+
+        loop.Tick();
+        loop.Tick();
+        ran.Should().Equal(Enumerable.Range(1, 25).Select(i => i.ToString()));
+    }
+
+    [Fact]
+    public void Tick_InputArrivingWhileTheTickIsDraining_IsNeverLost()
+    {
+        // A fast client answers output from inside the tick that produced it, so its next
+        // command joins the same drain. Each command here queues the next one the same way.
+        var (loop, registry, sessions, world, _) = CreateLoop();
+        var (session, _) = AddPlayer(sessions, world, "test:room");
+        var ran = new List<int>();
+        registry.Register("say", (ctx) =>
+        {
+            var n = int.Parse(ctx.RawArgs[0]);
+            ran.Add(n);
+            if (n < 12)
+            {
+                session.EnqueueInput("say " + (n + 1));
+            }
+        }, packName: "test");
+        session.EnqueueInput("say 1");
+
+        loop.Tick();
+        loop.Tick();
+
+        ran.Should().Equal(Enumerable.Range(1, 12));
+    }
+
+    [Fact]
     public async Task Tick_CallsTickHandlers()
     {
         var (loop, _, _, _, policy) = CreateLoop();

@@ -1,6 +1,6 @@
 ---
 capability: sessions-and-connections
-last-updated: 2026-08-02
+last-updated: 2026-12-25
 ---
 
 # Sessions and Connections
@@ -73,7 +73,7 @@ bad-input tracking.
   disconnected-but-retained state.
 - `InputQueue` is a `ConcurrentQueue<string>` capped at `MaxQueueDepth = 100`
   (src/Tapestry.Engine/PlayerSession.cs:14, 68-76). The game loop drains at most
-  `MaxCommandsPerSessionPerTick = 10` commands per session per tick
+  `MaxCommandsPerSessionPerTick = 10` commands per session per tick and leaves the rest queued
   (src/Tapestry.Engine/GameLoop.cs:28, 218).
 - `PlayerSession.HandleInput` routes input: if `InputMode.Prompt`, the
   `PromptHandler` callback is invoked; if a `FlowInstance` is active, the flow
@@ -259,6 +259,7 @@ bad-input tracking.
 
 ## Change Log
 
+- 2026-12-25 [per-tick-command-cap-defers](changes/2026-12-25-per-tick-command-cap-defers.md) - the 10-per-tick command cap leaves excess input queued for the next tick; it used to discard the command that hit the cap
 - 2026-08-02 [login-game-entry-on-loop](changes/2026-08-02-login-game-entry-on-loop.md) - GameLoopEntrySpawner posts every game-entry commit through GameLoop.Schedule, so login stops mutating the world and dispatching pack script from its own thread-pool thread
 - 2026-06-13 [new-character-teardown](changes/2026-06-13-new-character-teardown.md)
 - 2026-06-13 [auth-surface-hardening](changes/2026-06-13-auth-surface-hardening.md)
