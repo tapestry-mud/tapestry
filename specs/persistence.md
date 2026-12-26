@@ -61,7 +61,7 @@ tests/Tapestry.Engine.Tests/Persistence/PlayerPersistencePhaseFilterTests.cs)
   Luck, MaxHp, MaxResource, MaxMovement), `Vitals` (current Hp, Resource, Movement),
   and `Modifiers` (list of Source/Stat/Value triples). Modifiers are restored before
   vitals so clamping works correctly.
-  (src/Tapestry.Engine/Persistence/PlayerSerializer.cs:137-166,258-283)
+  (src/Tapestry.Engine/Persistence/PlayerSerializer.cs:142-171,327-351)
 
 - Properties: the full dynamic property bag, filtered through `PropertyRegistry`.
   Only registered non-transient keys are written, using direct type-preserving value
@@ -75,7 +75,7 @@ tests/Tapestry.Engine.Tests/Persistence/PlayerPersistencePhaseFilterTests.cs)
   (src/Tapestry.Engine/Persistence/PlayerSerializer.cs:171-207)
 
 - Equipment: saved as a `Dictionary<string, string>` mapping slot name to item GUID.
-  (src/Tapestry.Engine/Persistence/PlayerSerializer.cs:225-233)
+  (src/Tapestry.Engine/Persistence/PlayerSerializer.cs:211-219)
 
 - Inventory: top-level contents are stored as an ordered list of GUIDs; nested items
   (containers and their contents) are stored in a flat `Items` list with an optional
@@ -100,12 +100,13 @@ tests/Tapestry.Engine.Tests/Persistence/PlayerPersistencePhaseFilterTests.cs)
   src/Tapestry.Engine/Persistence/PlayerSerializer.cs:221-285)
 
 - On load, `effect_data` is set back on the item as a string-keyed map. Its
-  values come back from the file as text, which is also how content loads them.
-  Each saved modifier is rebuilt with the source `equipment:<item id>`, so
-  taking the item off removes exactly its own bonus; a `stat` that is not a
-  `StatType` member is skipped. An item saved without a section (any save from
-  0.2.2 or earlier) loads without that value.
-  (src/Tapestry.Engine/Persistence/PlayerSerializer.cs:286-316)
+  plain values (numbers, true or false) come back from the file as text, which
+  is also how content loads them. Each saved modifier is rebuilt with the source
+  `equipment:<item id>`, so taking the item off removes exactly its own bonus;
+  an empty entry, or a `stat` that is not the name of a `StatType` member, is
+  skipped. An item saved without a section (any save from 0.2.2 or earlier)
+  loads without that value.
+  (src/Tapestry.Engine/Persistence/PlayerSerializer.cs:286-322)
 
 ### PropertyRegistry pattern
 

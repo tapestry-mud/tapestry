@@ -34,7 +34,7 @@ covered in equipment-and-modifiers.md.
   `modifiers` in sections of their own and a load reads them back, with no
   template lookup. A template edited later does not change items that already
   exist. See persistence.md.
-  (src/Tapestry.Engine/Persistence/PlayerSerializer.cs:221-316)
+  (src/Tapestry.Engine/Persistence/PlayerSerializer.cs:221-322)
 
 - Instantiation calls `CreateEntity()`: copies tags, keywords, and properties
   onto a new entity; sets `template_id` to the template id; skips a property
@@ -83,7 +83,8 @@ covered in equipment-and-modifiers.md.
   (src/Tapestry.Engine/Inventory/InventoryManager.cs:278-281)
 
 - Engine-property constants: `slot`, `weight` (Double), `max_carry_weight`
-  (Double, Player/Npc only), `modifiers` (transient, no persistence).
+  (Double, Player/Npc only), `modifiers` (transient: kept out of `properties`
+  and saved in its own section on the item).
   (src/Tapestry.Engine/Inventory/InventoryProperties.cs:8-18)
 
 ### Keyword resolution

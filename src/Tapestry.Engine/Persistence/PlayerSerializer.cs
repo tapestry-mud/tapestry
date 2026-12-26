@@ -290,7 +290,8 @@ public class PlayerSerializer
         if (data.EffectData != null)
         {
             // Values come back from the file as text, the same shape content loads them
-            // in. Nested maps arrive object-keyed and are normalized to string keys.
+            // in. A map nested directly under a key arrives object-keyed and is
+            // normalized to string keys.
             var effectData = new Dictionary<string, object?>();
             foreach (var (key, value) in data.EffectData)
             {
@@ -306,7 +307,12 @@ public class PlayerSerializer
             var modifiers = new List<StatModifier>();
             foreach (var saved in data.Modifiers)
             {
-                if (Enum.TryParse<StatType>(saved.Stat, true, out var stat))
+                // Only a hand-edited save can hold an empty entry or a stat that is
+                // not one. Skip it; a bad line must not stop a login. TryParse alone
+                // would take "99" as a stat, so the name has to be a real member.
+                if (saved != null
+                    && Enum.TryParse<StatType>(saved.Stat, true, out var stat)
+                    && Enum.IsDefined(stat))
                 {
                     modifiers.Add(new StatModifier(source, stat, saved.Value));
                 }

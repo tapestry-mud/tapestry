@@ -30,7 +30,7 @@ known constraints, and change history.
 | World Entity Store | [world-entity-store.md](world-entity-store.md) | 2026-08-02 |
 | World Geography | [world-geography.md](world-geography.md) | 2026-06-27 |
 | Items and Containers | [items-and-containers.md](items-and-containers.md) | 2026-12-25 |
-| Equipment and Modifiers | [equipment-and-modifiers.md](equipment-and-modifiers.md) | 2026-06-12 |
+| Equipment and Modifiers | [equipment-and-modifiers.md](equipment-and-modifiers.md) | 2026-12-25 |
 | Quests | [quests.md](quests.md) | 2026-12-23 |
 | Abilities | [abilities.md](abilities.md) | 2026-12-24 |
 | Effects and Modifiers | [effects-and-modifiers.md](effects-and-modifiers.md) | 2026-06-12 |

@@ -150,7 +150,7 @@ public class PlayerSerializerItemValuesTests : IDisposable
     }
 
     [Fact]
-    public async Task AnItemHoldsItsOwnValues_NotItsTemplates()
+    public async Task AValueChangedOnTheInstance_IsWhatComesBack()
     {
         // Made from a template that says 25 and +2 strength, then changed. The save is
         // the only record of what this one item is.
@@ -168,6 +168,78 @@ public class PlayerSerializerItemValuesTests : IDisposable
         var loadedSword = await ThroughTheSaveFile(sword);
         loadedSword.GetProperty<List<StatModifier>>(InventoryProperties.Modifiers)
             .Should().ContainSingle().Which.Value.Should().Be(5);
+    }
+
+    [Fact]
+    public async Task AWornItem_GrantsItsBonusOnce_BeforeAndAfterASave()
+    {
+        var slots = new SlotRegistry();
+        slots.Register(new SlotDefinition("wield", "<wield>", 1));
+        var equipment = new EquipmentManager(slots, new EventBus());
+        var player = new Entity("player", "Krakus") { LocationRoomId = "limbo:recall" };
+        player.Stats.BaseStrength = 10;
+        player.Stats.BaseMaxHp = 100;
+        var sword = Sword();
+        player.AddToContents(sword);
+        equipment.Equip(player, sword, "wield").Success.Should().BeTrue();
+        player.Stats.Strength.Should().Be(12);
+
+        await _store.SaveAsync(_serializer.ToSaveData(player, Guid.Empty, new List<Entity> { sword }));
+        var loaded = _serializer.FromSaveData((await _store.LoadAsync("Krakus"))!).Entity;
+
+        // Worn through the save: the bonus is there once, not twice.
+        loaded.Stats.Strength.Should().Be(12);
+        loaded.Stats.MaxHp.Should().Be(112);
+
+        var slot = loaded.Equipment.Keys.Single();
+        var loadedSword = loaded.Equipment[slot];
+        equipment.Unequip(loaded, slot).Should().BeTrue();
+        loaded.Stats.Strength.Should().Be(10);
+        loaded.Stats.MaxHp.Should().Be(100);
+
+        // The sword still knows its own bonus, so putting it back on grants it again.
+        equipment.Equip(loaded, loadedSword, "wield").Success.Should().BeTrue();
+        loaded.Stats.Strength.Should().Be(12);
+        loaded.Stats.MaxHp.Should().Be(112);
+    }
+
+    [Fact]
+    public async Task ASavedModifierThatNamesNoStat_IsSkipped()
+    {
+        // Only a hand-edited save can hold these. None of them may stop a login.
+        var data = Saved(Sword());
+        data.Items[0].Modifiers = new List<ItemModifierSaveData>
+        {
+            new() { Stat = "Strength", Value = 2 },
+            new() { Stat = "sharpness", Value = 9 },
+            new() { Stat = "99", Value = 9 },
+            null!
+        };
+        await _store.SaveAsync(data);
+
+        var loaded = _serializer.FromSaveData((await _store.LoadAsync("Krakus"))!).AllItems.Single();
+
+        var modifier = loaded.GetProperty<List<StatModifier>>(InventoryProperties.Modifiers).Should().ContainSingle().Subject;
+        modifier.Stat.Should().Be(StatType.Strength);
+        modifier.Value.Should().Be(2);
+    }
+
+    [Fact]
+    public async Task EffectDataSetByAScript_ComesBackReadable()
+    {
+        // tapestry.world.setProperty hands a JS object over as an ExpandoObject with
+        // numbers as doubles. After a load it is the same plain map content makes.
+        dynamic fromScript = new System.Dynamic.ExpandoObject();
+        fromScript.heal_hp = 40d;
+        fromScript.lasting = true;
+        var draught = Draught("25");
+        draught.SetProperty(ConsumableProperties.EffectData, (object)fromScript);
+
+        var loaded = await ThroughTheSaveFile(draught);
+
+        ItemInspector.Identify(loaded).EffectData.Should().Equal(
+            new KeyValuePair<string, string>("heal_hp", "40"),
+            new KeyValuePair<string, string>("lasting", "true"));
     }
 
     [Fact]

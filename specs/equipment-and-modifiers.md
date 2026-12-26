@@ -1,6 +1,6 @@
 ---
 capability: equipment-and-modifiers
-last-updated: 2026-06-12
+last-updated: 2026-12-25
 ---
 
 # Equipment and Modifiers
@@ -59,16 +59,23 @@ state is covered in persistence.md.
 ### Stat modifiers
 
 - Item stat modifiers are stored on the entity under the `modifiers` property,
-  which is registered as transient (no persistence flag set to false).
+  which is registered as transient. That keeps it out of the saved `properties`
+  map; it is not what decides whether the modifiers are saved.
   (src/Tapestry.Engine/Inventory/InventoryProperties.cs:18)
 
-- Because `modifiers` is transient, stat modifier data is lost across save/load.
-  The persistence layer does not rehydrate `modifiers` from `template_id` on
-  load. Any pack that needs modifiers restored after a server restart must
-  re-equip the item or apply modifiers explicitly via a post-load hook.
+- An item's modifiers survive a save. A player save writes them in a
+  `modifiers` section on the saved item and a load reads them back onto the
+  instance, with the source `equipment:<item id>`. Nothing is taken from the
+  item's template. A worn item's bonus is also in the wearer's saved stats, and
+  the load wires equipment without applying it again, so a pack must NOT
+  re-equip items or re-apply modifiers after a load: that would grant the bonus
+  twice. See persistence.md.
+  (src/Tapestry.Engine/Persistence/PlayerSerializer.cs:273-322,
+  src/Tapestry.Engine/Persistence/PlayerSerializer.cs:123-131)
 
 - Engine-property constants: `slot`, `weight` (Double), `max_carry_weight`
-  (Double, Player/Npc only), `modifiers` (transient, no persistence).
+  (Double, Player/Npc only), `modifiers` (transient: kept out of `properties`
+  and saved in its own section on the item).
   (src/Tapestry.Engine/Inventory/InventoryProperties.cs:8-18)
 
 ### Essence
@@ -122,3 +129,5 @@ state is covered in persistence.md.
 - None on record.
 
 ## Change Log
+
+- 2026-12-25 [item-instances-hold-their-values](changes/2026-12-25-item-instances-hold-their-values.md) - item modifiers are saved on the instance and survive a save; packs must not re-apply them after a load

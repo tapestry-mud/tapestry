@@ -1,6 +1,6 @@
 ---
 release: 0.2.3
-specs: [persistence.md, items-and-containers.md]
+specs: [persistence.md, items-and-containers.md, equipment-and-modifiers.md]
 ---
 
 # Item Instances Hold Their Values in the Save
@@ -27,7 +27,7 @@ A saved item gets two sections of its own beside `properties`:
     effect_id: core:instant-heal
     charges: 1
   effect_data:
-    heal_hp: 25
+    heal_hp: "25"
 - id: 9c2b...
   name: a poacher's belt
   properties:
@@ -54,9 +54,19 @@ argument on `PlayerSerializer` are gone. Nothing on the load path looks at a tem
 - A save written by 0.2.2 or earlier has no sections. Its items load exactly as saved: a draught
   with its effect and no amount, a sword with no modifiers. Nothing fills the gap. Saves are
   disposable at this stage, so there is no migration.
-- Values in `effect_data` come back from the file as text (`"25"`), which is also how content
-  loads them. A script that set a number on a live item reads text after a reload. Packs already
-  pass amounts through `Number()`.
+- Plain values in `effect_data` come back from the file as text (`"25"`, `"true"`), which is
+  also how content loads them, so a content-made item is unchanged by a reload. Core passes
+  amounts through `Number()`. A value a script set on a live item as a number or a boolean is
+  text after a reload; `"false"` is truthy in a script, so compare it as text.
+- `effect_data` a script sets with `tapestry.world.setProperty` arrives as a JS object, not the
+  plain map content makes. The engine's own readers (consuming the item, identify) only read the
+  plain map, so on the live item they see nothing. The save writes it and the load rebuilds it
+  as the plain map, so after a reload they do. That live gap is older than this change and no
+  pack sets `effect_data` from a script today.
+- A pack must not re-equip items or re-apply modifiers after a load. The older spec text advised
+  that, from when modifiers were lost; doing it now would grant the bonus twice.
+- Only a hand-edited save can hold an empty modifier entry or a `stat` that names no stat. Both
+  are skipped on load.
 - A worn item's bonus is still saved in the wearer's stats as before. The item's own `modifiers`
   section is what lets it show the bonus on EXAMINE and grant it again when taken off and put
   back on.
