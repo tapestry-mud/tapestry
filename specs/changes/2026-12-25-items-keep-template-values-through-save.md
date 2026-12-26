@@ -31,6 +31,9 @@ Nothing the item already carries is replaced. A saved property always wins over 
 
 ## Notes
 
+- Replaced in 0.2.3 by [item-instances-hold-their-values](2026-12-25-item-instances-hold-their-values.md).
+  The values are now saved on the instance and nothing is restored from the template.
+
 - An item with no `template_id`, or one whose template is no longer registered, loads exactly as
   it was saved. This is the same as before.
 - The save format does not change. Nothing new is written.

@@ -1,6 +1,6 @@
 using Microsoft.Extensions.Logging;
+using Tapestry.Engine.Consumables;
 using Tapestry.Engine.Inventory;
-using Tapestry.Engine.Items;
 using Tapestry.Engine.Stats;
 
 namespace Tapestry.Engine.Persistence;
@@ -17,13 +17,10 @@ public class PlayerSerializer
     private readonly PropertyRegistry _registry;
     private readonly ILogger<PlayerSerializer> _logger;
 
-    private readonly ItemRegistry? _itemRegistry;
-
-    public PlayerSerializer(PropertyRegistry registry, ILogger<PlayerSerializer> logger, ItemRegistry? itemRegistry = null)
+    public PlayerSerializer(PropertyRegistry registry, ILogger<PlayerSerializer> logger)
     {
         _registry = registry;
         _logger = logger;
-        _itemRegistry = itemRegistry;
     }
 
     public PlayerSaveData ToSaveData(
@@ -94,7 +91,7 @@ public class PlayerSerializer
             }
 
             DeserializeProperties(item, itemData.Properties ?? new Dictionary<string, object?>());
-            RestoreFromTemplate(item);
+            DeserializeItemSections(item, itemData);
 
             itemDict[itemId] = item;
             allItems.Add(item);
@@ -173,24 +170,6 @@ public class PlayerSerializer
         };
     }
 
-    // A save keeps only what the registry says to persist. Two things an item gets from
-    // its template are never written: its stat modifiers and transient properties such as
-    // `effect_data`. Without this a healing draught carried through a logout keeps its
-    // effect and loses its amount, and a sword loses the modifiers it shows and grants.
-    // An item with no template, or one whose template is gone, loads as it was saved.
-    private void RestoreFromTemplate(Entity item)
-    {
-        var templateId = item.GetProperty<string>(CommonProperties.TemplateId);
-        if (_itemRegistry == null || string.IsNullOrEmpty(templateId))
-        {
-            return;
-        }
-
-        _itemRegistry.GetTemplate(templateId)?.RestoreUnsaved(
-            item,
-            key => _registry.TryResolveByName(key, out var entry) && entry.Transient);
-    }
-
     private Dictionary<string, object?> SerializeProperties(Entity owner, IReadOnlyDictionary<string, object?> properties)
     {
         var result = new Dictionary<string, object?>();
@@ -255,8 +234,85 @@ public class PlayerSerializer
             Container = containerId,
             Tags = item.Tags.ToList(),
             Keywords = item.Keywords.ToList(),
-            Properties = SerializeProperties(item, item.GetAllProperties())
+            Properties = SerializeProperties(item, item.GetAllProperties()),
+            EffectData = SerializeEffectData(item),
+            Modifiers = SerializeItemModifiers(item)
         };
+    }
+
+    // An item instance holds its own values. `effect_data` and `modifiers` are
+    // structured, so the registry keeps them out of the plain `properties` bag (both are
+    // registered transient) and each is written to a section of its own on the item.
+    // An item with none writes no section.
+    private static Dictionary<string, object?>? SerializeEffectData(Entity item)
+    {
+        var result = new Dictionary<string, object?>();
+        switch (item.GetProperty<object>(ConsumableProperties.EffectData))
+        {
+            case IDictionary<string, object?> typed:
+            {
+                foreach (var (key, value) in typed)
+                {
+                    result[key] = value;
+                }
+                break;
+            }
+            case System.Collections.IDictionary untyped:
+            {
+                foreach (System.Collections.DictionaryEntry entry in untyped)
+                {
+                    result[entry.Key.ToString() ?? ""] = entry.Value;
+                }
+                break;
+            }
+        }
+
+        return result.Count > 0 ? result : null;
+    }
+
+    private static List<ItemModifierSaveData>? SerializeItemModifiers(Entity item)
+    {
+        var modifiers = item.GetProperty<List<StatModifier>>(InventoryProperties.Modifiers);
+        if (modifiers == null || modifiers.Count == 0)
+        {
+            return null;
+        }
+
+        return modifiers
+            .Select(m => new ItemModifierSaveData { Stat = m.Stat.ToString(), Value = m.Value })
+            .ToList();
+    }
+
+    // Reads the two sections back onto the instance. Nothing comes from the item's
+    // template: an item saved without a section loads without that value.
+    private static void DeserializeItemSections(Entity item, ItemSaveData data)
+    {
+        if (data.EffectData != null)
+        {
+            // Values come back from the file as text, the same shape content loads them
+            // in. Nested maps arrive object-keyed and are normalized to string keys.
+            var effectData = new Dictionary<string, object?>();
+            foreach (var (key, value) in data.EffectData)
+            {
+                effectData[key] = NormalizeYamlDict(value);
+            }
+            item.SetProperty(ConsumableProperties.EffectData, effectData);
+        }
+
+        if (data.Modifiers != null)
+        {
+            // The source names the item, so taking it off removes exactly its own bonus.
+            var source = $"equipment:{item.Id}";
+            var modifiers = new List<StatModifier>();
+            foreach (var saved in data.Modifiers)
+            {
+                if (Enum.TryParse<StatType>(saved.Stat, true, out var stat))
+                {
+                    modifiers.Add(new StatModifier(source, stat, saved.Value));
+                }
+            }
+            item.SetProperty(InventoryProperties.Modifiers, modifiers);
+        }
     }
 
 

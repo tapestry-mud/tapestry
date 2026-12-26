@@ -62,5 +62,23 @@ public class ItemSaveData
     public List<string> Tags { get; set; } = new();
     public List<string> Keywords { get; set; } = new();
     public Dictionary<string, object?> Properties { get; set; } = new();
+
+    // An item instance holds its own values: the save is the only record of what this
+    // one item is, and a load fills nothing in from the item's template. `properties`
+    // holds the plain values. The two structured things an item carries each get a
+    // section of their own, left out of the file when the item has none.
+
+    /// <summary>What the item's effect is authored to do (`heal_hp: 25`). The engine
+    /// does not read meaning into the keys; the pack that applies the effect does.</summary>
+    public Dictionary<string, object?>? EffectData { get; set; }
+
+    /// <summary>The stat bonuses the item grants while worn.</summary>
+    public List<ItemModifierSaveData>? Modifiers { get; set; }
+}
+
+public class ItemModifierSaveData
+{
+    public string Stat { get; set; } = "";
+    public int Value { get; set; }
 }
 

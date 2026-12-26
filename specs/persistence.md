@@ -82,23 +82,30 @@ tests/Tapestry.Engine.Tests/Persistence/PlayerPersistencePhaseFilterTests.cs)
   `Container` GUID field to recreate the hierarchy on load.
   (src/Tapestry.Engine/Persistence/PlayerSerializer.cs:40-42, 69-126)
 
-- An item is rebuilt on load from its saved properties, and then gets back from
-  its template what a save never writes: the template's stat modifiers and each
-  template property registered transient (`effect_data`). The template is found
-  by the item's saved `template_id`. A saved property is never replaced. An item
-  with no template id, or whose template is no longer registered, loads as it was
-  saved. The serializer does this only when it was built with an `ItemRegistry`,
-  which the engine's service registration provides.
-  (src/Tapestry.Engine/Persistence/PlayerSerializer.cs:96-97,
-  src/Tapestry.Engine/Persistence/PlayerSerializer.cs:176-192,
-  src/Tapestry.Engine/Items/ItemTemplate.cs:50-71)
+- An item instance holds its own values. The save is the only record of what
+  one item is, and a load fills nothing in from the item's template: `template_id`
+  on an instance says where it came from and is not read on load. An item is
+  rebuilt from its saved `Properties` and its two sections alone.
+  (src/Tapestry.Engine/Persistence/PlayerSerializer.cs:73-99)
 
-- Items carry: `Id`, `Name`, `Type`, `Container`, `Tags`, `Keywords`, and a
-  `Properties` map. PlayerSpawner.cs:70-76 never rehydrates items from
-  `template_id`; item stat modifiers are transient (InventoryProperties.cs:18)
-  and are lost across a save/load cycle. This is a current limitation: any
-  stat modifier applied to an item at runtime will not survive a server restart.
-  (src/Tapestry.Engine/Persistence/PlayerSaveData.cs:56-65)
+- Items carry: `Id`, `Name`, `Type`, `Container`, `Tags`, `Keywords`, a
+  `Properties` map of plain registered values, and two optional sections for
+  the structured things an item holds. `EffectData` (`effect_data` in the file)
+  is what the item's effect is authored to do, every key as the instance holds
+  it; the engine reads no meaning into the keys. `Modifiers` is the item's stat
+  bonuses as `stat` and `value`. Both properties are registered transient, which
+  keeps them out of `Properties`; the sections are where they are saved. A
+  section is left out of the file when the item has none.
+  (src/Tapestry.Engine/Persistence/PlayerSaveData.cs:56-83,
+  src/Tapestry.Engine/Persistence/PlayerSerializer.cs:221-285)
+
+- On load, `effect_data` is set back on the item as a string-keyed map. Its
+  values come back from the file as text, which is also how content loads them.
+  Each saved modifier is rebuilt with the source `equipment:<item id>`, so
+  taking the item off removes exactly its own bonus; a `stat` that is not a
+  `StatType` member is skipped. An item saved without a section (any save from
+  0.2.2 or earlier) loads without that value.
+  (src/Tapestry.Engine/Persistence/PlayerSerializer.cs:286-316)
 
 ### PropertyRegistry pattern
 
@@ -114,10 +121,12 @@ tests/Tapestry.Engine.Tests/Persistence/PlayerPersistencePhaseFilterTests.cs)
   the registry is `{pack}:{name}` (lowercase). Packs cannot shadow engine property
   names. (src/Tapestry.Engine/Persistence/PropertyRegistry.cs:55-82)
 
-- A property registered with `transient: true` is excluded from serialization. Transient
-  examples: `source_pack`, tell targets, follow/group membership, rest state.
+- A property registered with `transient: true` is excluded from the saved `Properties`
+  map. Transient examples: `source_pack`, tell targets, follow/group membership, rest state.
+  Two transient item properties are saved another way: `effect_data` and `modifiers` each
+  have a section of their own on the saved item.
   (src/Tapestry.Engine/CommonProperties.cs:34-46,
-  src/Tapestry.Engine/Persistence/PlayerSerializer.cs:178)
+  src/Tapestry.Engine/Persistence/PlayerSerializer.cs:182)
 
 - The serializer resolves pack-qualified keys without a pack context via
   `TryResolveByName`. A bare name that resolves to exactly one registered property
@@ -320,6 +329,7 @@ persistence mechanism and has no connection to the save/load system described ab
 
 ## Change Log
 
+- 2026-12-25 [item-instances-hold-their-values](changes/2026-12-25-item-instances-hold-their-values.md) - a saved item writes `effect_data` and `modifiers` in sections of their own and a load reads them back; nothing is restored from the template (replaces the 0.2.2 template restore)
 - 2026-12-25 [items-keep-template-values-through-save](changes/2026-12-25-items-keep-template-values-through-save.md) - items loaded from a player save get their stat modifiers and transient template properties (effect_data) back from their template
 - 2026-07-22 [player-save-hygiene](changes/2026-07-22-player-save-hygiene.md) - serializer drops unregistered keys with a per-key warning instead of enveloping them; distributed_from registered as a keeper so it survives; flow scratch is a separate never-persisted store; sidecar-file principle recorded for resumable flows
 - 2026-07-04 [entity-state-mutation-broadcast](changes/2026-07-04-entity-state-mutation-broadcast.md) - PropertyRegistry gains an independent observable-topic map (RegisterObservable/TryGetObservableTopic) with changeTopic validation; sustenance and alignment marked observable on the status topic

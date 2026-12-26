@@ -25,26 +25,22 @@ covered in equipment-and-modifiers.md.
 
 - `modifiers` is a list of `{ stat, value }` entries; valid stats are members
   of the `StatType` enum. At instantiation, all modifiers are stored on the
-  entity under the `modifiers` property (transient, not persisted). Each one's
-  source is `equipment:<item id>`, so taking the item off removes exactly its
-  own bonus.
-  (src/Tapestry.Engine/Items/ItemTemplate.cs:45, src/Tapestry.Engine/Items/ItemTemplate.cs:73-86)
+  entity under the `modifiers` property. Each one's source is
+  `equipment:<item id>`, so taking the item off removes exactly its own bonus.
+  (src/Tapestry.Engine/Items/ItemTemplate.cs:46-54)
 
-- An item loaded from a player save gets back from its template what a save
-  never writes. `RestoreUnsaved(entity, isUnsaved)` sets each template property
-  the caller says is not persisted (the serializer passes "registered
-  transient", which today means `effect_data`) and rebuilds the `modifiers`
-  list. It replaces nothing the item already carries. Without this a healing
-  draught carried through a logout kept its `effect_id` and lost its amount,
-  and a sword lost the modifiers it shows and grants when put on.
-  (src/Tapestry.Engine/Items/ItemTemplate.cs:50-71,
-  src/Tapestry.Engine/Persistence/PlayerSerializer.cs:176-192)
+- A template is read once, when the item is made. From then on the instance
+  holds its own values: a player save writes the instance's `effect_data` and
+  `modifiers` in sections of their own and a load reads them back, with no
+  template lookup. A template edited later does not change items that already
+  exist. See persistence.md.
+  (src/Tapestry.Engine/Persistence/PlayerSerializer.cs:221-316)
 
 - Instantiation calls `CreateEntity()`: copies tags, keywords, and properties
   onto a new entity; sets `template_id` to the template id; skips a property
   named `room_id` if present. Nested `Dictionary<object, object>` property
   values are recursively normalized to `Dictionary<string, object?>`.
-  (src/Tapestry.Engine/Items/ItemTemplate.cs:21-48)
+  (src/Tapestry.Engine/Items/ItemTemplate.cs:21-57)
 
 - `ItemRegistry` stores templates by id and exposes `CreateItem(templateId)`,
   `GetTemplate`, `HasTemplate`, and `AllTemplates`.
@@ -309,6 +305,7 @@ covered in equipment-and-modifiers.md.
 - None on record.
 
 ## Change Log
+- 2026-12-25 [item-instances-hold-their-values](changes/2026-12-25-item-instances-hold-their-values.md) - an item instance holds its own values: `effect_data` and `modifiers` are saved on the instance and never restored from the template (replaces the 0.2.2 template restore)
 - 2026-12-25 [items-keep-template-values-through-save](changes/2026-12-25-items-keep-template-values-through-save.md) - an item loaded from a save gets its stat modifiers and transient template properties back from its template
 - 2026-12-25 [item-inspection](changes/2026-12-24-item-inspection.md) - identify reports `effect_data`, so a consumable's report can say how much it does
 - 2026-12-24 [item-inspection](changes/2026-12-24-item-inspection.md) - ItemInspector: weapon damage on the item report, compare, worn-in-slot, identify; `held` argument type; abilities may be aimed at items
