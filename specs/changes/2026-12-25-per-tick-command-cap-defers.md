@@ -1,5 +1,5 @@
 ---
-release: unreleased
+release: 0.2.4
 specs: [heartbeat.md, sessions-and-connections.md]
 ---
 
